@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plateforme d'Habilitation - Contrôle Électrique (CE)</title>
+    
+    <!-- Tailwind CSS pour le design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM (Bibliothèques de base) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (Pour compiler le code JSX directement dans le navigateur) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 font-sans min-h-screen selection:bg-indigo-200">
+    
+    <div id="root" class="min-h-screen"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // --- ICÔNES (SVG Intégrés pour garantir l'indépendance du fichier) ---
+        const ShieldAlert = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>;
+        const CheckCircle = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>;
+        const XCircle = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>;
+        const Upload = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>;
+        const Play = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>;
+        const BookOpen = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>;
+        const RefreshCw = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>;
+        const Award = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>;
+        const AlertTriangle = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>;
+        const Database = ({ className }) => <svg className={className} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>;
+
+        // --- MOTEUR DE PARSING TEXTE -> JSON (Le script regex) ---
+        const parseQCMText = (text) => {
+          const qDatabase = [];
+          const blocks = text.split(/(?=Q\d+\.)/g);
+
+          blocks.forEach(bloc => {
+            bloc = bloc.trim();
+            if (!bloc.startsWith('Q')) return;
+
+            // Extraire la question (tout ce qui précède "A)")
+            const qMatch = bloc.match(/^Q(\d+)\.\s*(.*?)(?=A\))/s);
+            if (!qMatch) return;
+            
+            const id = parseInt(qMatch[1]);
+            const questionText = qMatch[2].trim();
+
+            // Extraire les options A, B, C, D
+            const options = [];
+            const letters = ['A', 'B', 'C', 'D'];
+            for (let i = 0; i < letters.length; i++) {
+              const letter = letters[i];
+              const nextLetter = letters[i + 1];
+              let regexStr = `${letter}\\)\\s*(.*?)(?=(?:${nextLetter}\\)|Réponse\\s*:))`;
+              if (!nextLetter) regexStr = `${letter}\\)\\s*(.*?)(?=Réponse\\s*:)`;
+              
+              const optMatch = bloc.match(new RegExp(regexStr, 's'));
+              if (optMatch) options.push({ id: letter, text: optMatch[1].trim() });
+            }
+
+            // Extraire la réponse et la justification
+            const repMatch = bloc.match(/Réponse\s*:\s*([A-D])\s*-\s*Justification\s*:\s*(.*)/s);
+            const correctAnswer = repMatch ? repMatch[1].trim() : '';
+            const justification = repMatch ? repMatch[2].trim() : '';
+
+            if(correctAnswer) {
+               qDatabase.push({ id, question: questionText, options, correctAnswer, justification });
+            }
+          });
+
+          return qDatabase;
+        };
+
+        // --- BASE DE DONNÉES BRUTE (200 Questions Intégrées - Spécialité CE) ---
+        const rawQCMData = `
+BANQUE DE DONNÉES QCM - SPÉCIALITÉ CE ESSAIS ET ANALYSES
+Commissioning, Tests et Diagnostics des Équipements HT/THT
+Ce document contient 100 questions professionnelles avec leurs réponses et justifications pour l'évaluation des ingénieurs et techniciens d'essais.
+
+THÈME 1 : TRANSFORMATEURS DE MESURE (TC ET TT) (Q1 à Q15)
+Q1. Lors d'un test de polarité ("Flick Test") avec une pile 9V sur un Transformateur de Courant (TC), que fait le galvanomètre à la FERMETURE du circuit si la polarité (P1-P2 / S1-S2) est correcte ?
+A) L'aiguille ne bouge pas.
+B) Elle dévie brusquement dans le sens positif (droite) puis revient à zéro.
+C) Elle dévie dans le sens négatif (gauche).
+D) Elle oscille continuellement.
+Réponse : B - Justification : L'induction (Loi de Lenz) crée un pulse de tension positif immédiat si le câblage respecte les bornes homologues.
+Q2. Comment la norme IEC définit-elle le "Point de coude" (Knee Point) sur la courbe de magnétisation d'un TC ?
+A) Le point où le TC explose.
+B) Le point où une augmentation de 10% de la tension d'excitation entraîne une augmentation de 50% du courant magnétisant.
+C) Le point de saturation thermique.
+D) Le moment où la tension secondaire s'effondre.
+Réponse : B - Justification : Au-delà du Knee Point, le noyau magnétique sature fortement et le TC ne reproduit plus fidèlement le courant de défaut.
+Q3. Que signifie la classe "5P20" lue sur la plaque signalétique d'un TC de protection ?
+A) 5 phases, 20 Ampères.
+B) Précision de classe 5 pour les mesures, jusqu'à 20 kV.
+C) TC de Protection (P) avec une erreur composite maximale de 5% lorsque le courant atteint 20 fois le courant nominal (ALF = 20).
+D) Poids de 5 kg, 20 spires.
+Réponse : C - Justification : L'Accuracy Limit Factor (ALF) de 20 indique que le TC garantit sa précision jusqu'à 20xIn avant de saturer.
+Q4. Pendant des essais sous tension, le circuit secondaire d'un TC en service est accidentellement laissé OUVERT (Open Circuit). Quel est le danger ?
+A) Le relais déclenche.
+B) Le noyau sature instantanément, induisant des pics de tension de plusieurs kV aux bornes ouvertes, détruisant l'isolant et menaçant l'opérateur de mort.
+C) Le courant primaire devient nul.
+D) Le TC gèle.
+Réponse : B - Justification : Sans courant secondaire pour créer un flux démagnétisant, le flux du noyau explose, créant une tension induite (e = N.d?/dt) fatale.
+Q5. Lors du "Burden Test" (Test de fardeau), si l'ingénieur mesure une charge de filerie + relais de 25 VA pour un TC plaqué à 15 VA. Quelle sera la conséquence ?
+A) Le TC sera plus précis.
+B) Le TC saturera prématurément lors d'un court-circuit, empêchant la protection de "voir" le vrai courant de défaut.
+C) La tension du poste va s'effondrer.
+D) Aucun impact, le relais compense.
+Réponse : B - Justification : Une charge (Burden) trop élevée oblige le TC à générer plus de tension pour faire circuler le courant, l'amenant très vite à son point de saturation.
+Q6. Que se passe-t-il si un technicien d'essais court-circuite accidentellement le secondaire d'un Transformateur de Tension (TT) sous tension ?
+A) Rien, le TT est conçu pour ça.
+B) Un courant massif va y circuler, brûlant le bobinage et pouvant faire exploser le TT si le disjoncteur miniature (MCB) ne fond pas.
+C) La tension primaire augmente.
+D) La mesure devient plus précise.
+Réponse : B - Justification : Un TT est une source de tension. Le court-circuiter (I = U/Z_très_faible) équivaut à un défaut franc.
+Q7. Quel est le but principal de l'enroulement monté en "Triangle Ouvert" (Broken Delta) sur un groupe de TT ?
+A) Fournir l'alimentation aux radiateurs.
+B) Amortir les oscillations de ferro-résonance et fournir une tension résiduelle (3V0) pour la détection des défauts à la terre directionnels.
+C) Mesurer le courant de fuite.
+D) Créer un point neutre artificiel.
+Réponse : B - Justification : En cas de défaut terre, la somme vectorielle des tensions n'est plus nulle. Une tension apparaît aux bornes du triangle ouvert.
+Q8. Pourquoi effectue-t-on la démagnétisation d'un TC après avoir tracé sa courbe d'excitation ou testé sa résistance d'enroulement en DC ?
+A) Pour le nettoyer.
+B) Pour effacer le magnétisme rémanent dans le noyau qui pourrait causer une saturation asymétrique et des déclenchements intempestifs lors de la mise sous tension.
+C) Pour augmenter sa tension.
+D) Pour corriger sa polarité.
+Réponse : B - Justification : L'injection de DC (pour tester la résistance) laisse le noyau aimanté. Il faut appliquer une tension AC décroissante pour annuler ce flux.
+Q9. Un TC de classe "0.2s" est principalement destiné à :
+A) La protection de distance.
+B) La protection différentielle de barres.
+C) Le comptage tarifaire de très haute précision (facturation).
+D) Le relais Buchholz.
+Réponse : C - Justification : La classe de mesure 0.2 garantit une erreur inférieure à 0.2%. Ces TC saturent volontairement tôt pour protéger les compteurs lors d'un défaut.
+Q10. Lors des tests de raccordement résiduel (fil de terre commun des 3 TC), on injecte un courant monophasé. Quel relais teste-t-on ?
+A) Le relais de synchronisme (25).
+B) Le relais de défaut à la terre (51N / SEF).
+C) Le relais de sous-tension (27).
+D) Le relais Buchholz.
+Réponse : B - Justification : La connexion résiduelle somme les courants (Ia+Ib+Ic = 3I0). S'il y a un déséquilibre, le courant passe dans le relais de terre.
+Q11. Quel équipement est utilisé pour vérifier les paramètres complets d'un TC (Ratio, Polarité, Knee Point, Burden) de manière automatisée ?
+A) Un mégohmmètre.
+B) Un TDR.
+C) Un analyseur de TC (ex: Omicron CT Analyzer).
+D) Un telluromètre.
+Réponse : C - Justification : L'analyseur de TC injecte des signaux basse fréquence pour modéliser le TC de manière sûre sans utiliser de haute tension.
+Q12. Combien de points de mise à la terre doit posséder le circuit secondaire en étoile d'un jeu de 3 TC ?
+A) Aucun.
+B) Exactement un seul point de mise à la terre.
+C) Un point par relais.
+D) Un point par phase.
+Réponse : B - Justification : S'il y a plus d'un point de terre, des courants de boucle circuleront, faussant la mesure différentielle ou de terre.
+Q13. Quelle est la différence entre un TT inductif (VT) et un TT capacitif (CVT) ?
+A) Le CVT ne mesure que le DC.
+B) Le CVT utilise un diviseur de tension à condensateurs pour abaisser la THT économiquement, et sert de couplage pour la Téléprotection (CPL).
+C) Le VT capacitif est en bois.
+D) Aucune différence.
+Réponse : B - Justification : Le CVT est le standard en THT (ex: 400kV) car il combine mesure de tension et transmission radiofréquence.
+Q14. Lors de l'essai de rapport d'un CVT, si l'ingénieur constate une dérive importante (ex: erreur de 10%), la cause la plus probable est :
+A) Le vent.
+B) La défaillance de plusieurs éléments capacitifs (condensateurs claqués en interne).
+C) L'huile est trop chaude.
+D) Le câble de terre est cassé.
+Réponse : B - Justification : Le rapport d'un CVT dépend de C1 et C2. Si un condensateur claque, le pont diviseur est faussé.
+Q15. Quel est l'objectif de l'injection PRIMAIRE dans un poste par rapport à l'injection secondaire ?
+A) Elle est plus rapide.
+B) Elle valide l'intégrité de TOUTE la chaîne (Rapport du TC physique, filerie jusqu'au panneau, polarité réelle, et déclenchement effectif du disjoncteur).
+C) Elle teste le relais uniquement.
+D) Elle se fait sans courant.
+Réponse : B - Justification : L'injection secondaire ne teste que le relais. L'injection primaire (fort courant dans les barres) est la preuve ultime du commissioning.
+
+THÈME 2 : ESSAIS ET DIAGNOSTICS DES CÂBLES HT (Q16 à Q30)
+Q16. Pourquoi les normes IEEE/IEC exigent-elles de tester les câbles synthétiques (XLPE) avec un générateur VLF (AC à 0.1 Hz) plutôt qu'avec un testeur Hipot DC (Courant Continu) ?
+A) Le DC est trop cher.
+B) Le test DC piège des charges d'espace dans le XLPE, créant un stress local qui provoque le claquage du câble lors de la remise sous tension AC (Phénomène de Water Treeing).
+C) Le VLF utilise des batteries AAA.
+D) Le DC ne produit pas assez de tension.
+Réponse : B - Justification : L'application d'un fort courant continu sur du plastique dégrade la durée de vie du câble sain. Le VLF (Very Low Frequency) simule l'AC en toute sécurité.
+Q17. Dans la recherche de défauts de câbles, à quoi sert l'échomètre (TDR - Time Domain Reflectometer) ?
+A) À brûler le câble.
+B) À envoyer une impulsion électrique basse tension et mesurer le temps de retour de l'écho pour calculer la DISTANCE du défaut (Pré-localisation en mètres).
+C) À mesurer la température.
+D) À pomper l'eau du câble.
+Réponse : B - Justification : En utilisant la vélocité de propagation (V/2), le TDR affiche la distance exacte du changement d'impédance (court-circuit ou circuit ouvert).
+Q18. Quel équipement est utilisé pour la "Localisation précise" (Pinpointing) du défaut avant de creuser ?
+A) Un Mégohmmètre.
+B) Un Générateur d'ondes de choc (Thumper / Éclateur) qui décharge des condensateurs HT, créant un arc bruyant sous terre, écouté en surface avec un micro-géophone.
+C) Une pince ampèremétrique.
+D) Une boussole.
+Réponse : B - Justification : Le "Thump" acoustique et le champ magnétique permettent de placer une croix sur le sol au centimètre près.
+Q19. Si le défaut du câble a une résistance trop élevée (High Resistance Fault), le TDR ne voit pas d'écho net. Que fait l'opérateur d'essais ?
+A) Il abandonne la recherche.
+B) Il utilise la fonction "Burn-down" (Brûlage) pour carboniser l'isolant au point de défaut, le transformant en court-circuit franc (Low Resistance) visible par le TDR.
+C) Il injecte de l'eau.
+D) Il double la fréquence.
+Réponse : B - Justification : Le brûlage crée un pont de carbone très conducteur, idéal pour obtenir une réflexion nette de l'onde.
+Q20. Lors du test d'un très long câble souterrain HT (ex: 30 km) à 50 Hz, quel est le problème majeur ?
+A) Le câble rétrécit.
+B) Le courant capacitif de charge (I = U.C.?) est gigantesque, nécessitant un équipement d'essai d'une puissance apparente (MVA) colossale et intransportable.
+C) La résistance du cuivre est trop forte.
+D) Il n'y a pas de problème.
+Réponse : B - Justification : C'est pour cette raison qu'on utilise le VLF (0.1 Hz). En divisant la fréquence (?) par 500, on divise la puissance nécessaire du générateur par 500.
+Q21. Que diagnostique-t-on avec la mesure du facteur de dissipation (Tan Delta) sur un câble ?
+A) La longueur exacte du câble.
+B) Le niveau global de dégradation et d'humidité de l'isolant. Si le Tan Delta augmente fortement avec la tension, le câble est vieillissant (Water trees).
+C) L'épaisseur du blindage.
+D) Le courant nominal.
+Réponse : B - Justification : Le Tan Delta mesure l'angle de perte diélectrique. Un isolant parfait a un Tan Delta proche de 0. Une valeur élevée indique des pertes par fuite.
+Q22. Avant la mise en service, pourquoi effectue-t-on un test diélectrique (ex: 10kV DC) sur la Gaine Extérieure (Oversheath) du câble ?
+A) Pour tester la peinture.
+B) Pour s'assurer que la gaine de protection en PVC/PE n'a pas été déchirée lors du tirage dans la tranchée, évitant ainsi la pénétration d'eau et la corrosion de l'écran métallique.
+C) Pour augmenter le flux d'électrons.
+D) Pour réduire l'inductance.
+Réponse : B - Justification : Une gaine extérieure intacte est la première barrière de survie d'un câble souterrain.
+Q23. Que sont les "Décharges Partielles" (Partial Discharges - PD) mesurées lors des diagnostics de câbles ?
+A) Des micro-arcs électriques se produisant dans des vides d'air (bulles) à l'intérieur de l'isolant ou des jonctions, rongeant lentement le matériau jusqu'au claquage.
+C) Des fuites de courant vers le neutre.
+D) Des impulsions de la foudre.
+Réponse : B - Justification : Les DP sont le "cancer" de l'isolation. Leur détection (souvent en pC) permet de prédire une panne imminente au niveau des jonctions.
+Q24. La méthode de localisation par "Step Voltage" (Tension de Pas) avec des sondes de terre (A-Frame) est utilisée pour trouver :
+A) Une coupure de l'âme en cuivre.
+B) Le point exact d'un défaut de Gaine Extérieure (Sheath fault) en mesurant le gradient de tension à la surface du sol.
+C) Un défaut de transformateur.
+D) Le sens du flux de puissance.
+Réponse : B - Justification : En injectant un courant DC pulsé entre l'écran et la terre, le courant s'échappe par le trou de la gaine. Les sondes au sol repèrent la polarité et guident vers le défaut.
+Q25. Lors de la mesure d'isolement (Megger), que calcule l'Index de Polarisation (PI) ?
+A) La tension / le courant.
+B) Le rapport de la résistance d'isolement mesurée à 10 minutes sur celle mesurée à 1 minute (PI = R10 / R1).
+C) L'angle de phase.
+D) L'humidité relative.
+Réponse : B - Justification : L'absorption diélectrique fait augmenter la résistance. Un PI > 2 indique un isolant propre et sec.
+Q26. Avant de couper physiquement un câble souterrain pour réparation, quelle procédure l'agent d'essais doit-il OBLIGATOIREMENT appliquer ?
+A) Le laver.
+B) L'identification positive du câble (à l'aide d'un générateur de tonalité et récepteur) ET le piquage (Spiking) avec un outil de coupe à distance pour garantir l'absence de tension.
+C) Le peindre en rouge.
+D) Mesurer le diamètre.
+Réponse : B - Justification : Le "Spike tool" est la preuve finale et brutale (mise en court-circuit physique) avant que l'humain n'utilise la scie.
+Q27. Statistiquement, où se situent la grande majorité des défauts sur une ligne en câble souterrain HT ?
+A) Au milieu du câble.
+B) Dans les accessoires : Jonctions (Manchons) et Terminaisons (Boîtes d'extrémité), souvent dus à des erreurs de montage.
+C) Sur le blindage.
+D) Dans la gaine.
+Réponse : B - Justification : La préparation manuelle du câble (coupe des semi-conducteurs) est très délicate et source de décharges partielles.
+Q28. Quelle est la vitesse de propagation (VOP) typique d'une impulsion TDR dans un câble à isolation synthétique (XLPE) ?
+A) La vitesse de la lumière (300 m/µs).
+B) Environ la moitié de la vitesse de la lumière (soit 80 m/µs à 160 m/µs, typiquement 160 m/µs).
+C) 340 m/s (vitesse du son).
+D) 50 m/µs.
+Réponse : B - Justification : Le paramètre VOP (souvent noté V/2 = 80 m/µs pour faciliter le calcul de l'aller-retour) doit être entré correctement dans le TDR pour avoir une distance précise.
+Q29. Quel est l'objectif d'un test "Proof Test" (Tension de tenue) comparé à un "Diagnostic Test" ?
+A) Le Proof Test mesure les DP.
+B) Le Proof Test applique une surtension (Go/No-Go) : soit le câble tient, soit il claque. Le test de diagnostic (Tan Delta) mesure la santé sans faire claquer le câble.
+C) Le Proof Test est pour les transformateurs.
+D) Le Diagnostic Test détruit le câble.
+Réponse : B - Justification : Le VLF Withstand (Proof) garantit que le câble survivra en service, mais ne dit rien sur son espérance de vie.
+Q30. Dans un câble HT, à quoi sert la couche semi-conductrice extrudée sur l'âme conductrice et sous l'écran ?
+A) À conduire le courant de défaut.
+B) À lisser le champ électrique (éliminer l'effet des brins métalliques) pour éviter les concentrations de stress (effets de pointe) dans l'isolant XLPE.
+C) À protéger contre l'eau.
+D) À augmenter la résistance thermique.
+Réponse : B - Justification : Sans ces écrans semi-conducteurs, les vides d'air entre les brins de cuivre et l'isolant causeraient des décharges partielles immédiates.
+
+THÈME 3 : ESSAIS DES TRANSFORMATEURS DE PUISSANCE (Q31 à Q50)
+Q31. L'appareil TTR (Transformer Turn Ratio) est utilisé pendant les essais pour vérifier :
+A) L'acidité de l'huile.
+B) Le rapport du nombre de spires (Tension), la validation du groupe vectoriel, et détecter d'éventuels courts-circuits entre spires.
+C) La température du noyau.
+D) La résistance de terre.
+Réponse : B - Justification : Un écart > 0.5% par rapport à la plaque signale souvent une spire en court-circuit ou une erreur de prise.
+Q32. Dans le commissioning d'un transformateur Dyn11, que signifie le "11" ?
+A) 11 MVA de puissance.
+B) Le primaire a 11 bobines.
+C) Le déphasage entre la tension HT et BT est de 330 degrés (le BT est en avance de 30°), correspondant à "11 heures" sur un cadran.
+D) Année de fabrication 2011.
+Réponse : C - Justification : L'indice horaire est vital pour la mise en parallèle de deux transformateurs.
+Q33. Pourquoi mesure-t-on la résistance ohmique des enroulements (DC Winding Resistance) d'un transformateur ?
+A) Pour calculer les pertes fer.
+B) Pour vérifier l'intégrité des connexions internes, détecter les brins coupés ou de mauvais contacts au niveau du changeur de prises (OLTC) qui généreraient des points chauds.
+C) Pour vérifier la rigidité de l'huile.
+D) Pour changer le groupe vectoriel.
+Réponse : B - Justification : La moindre augmentation de résistance en milliohms dissipera des kilowatts de chaleur en charge.
+Q34. Pendant le test de Résistance d'Enroulement (DC), pourquoi est-il EXTRÊMEMENT DANGEREUX de débrancher soudainement les câbles de mesure ?
+A) Le PC s'éteint.
+B) Le transformateur est une énorme inductance (L). Couper le courant DC soudainement provoque une décharge inductive violente (kV) (L.di/dt) pouvant créer un arc mortel.
+C) Les pinces fondent.
+D) L'huile s'enflamme.
+Réponse : B - Justification : L'énergie magnétique stockée doit être dissipée par l'équipement de test (fonction Discharge) avant de toucher les câbles.
+Q35. Le test SFRA (Sweep Frequency Response Analysis) produit un graphique de Bode. Il diagnostique :
+A) Le taux d'humidité du papier.
+B) Les déformations mécaniques, les déplacements ou affaissements des bobines et du noyau magnétique survenus suite à un court-circuit violent ou un choc de transport.
+C) Les micro-fuites de SF6.
+D) L'oxydation du radiateur.
+Réponse : B - Justification : Le SFRA est "l'empreinte digitale" RLC du transformateur. Une bobine déformée modifie la capacité parasite et décale la résonance.
+Q36. Lors du prélèvement d'huile pour le test de Rigidité Diélectrique (IEC 156), quelle est la précaution critique ?
+A) Secouer fortement la bouteille.
+B) Éviter absolument tout contact avec l'air ambiant et la poussière (utiliser seringue ou flacon rincé), car une infime quantité d'humidité fait chuter la tension de claquage.
+C) Chauffer l'huile à 100°C.
+D) Utiliser du plastique poreux.
+Réponse : B - Justification : La rigidité diélectrique dépend de la propreté. Une erreur de prélèvement condamne un transformateur sain.
+Q37. L'analyse des gaz dissous (DGA) révèle une présence massive d'Acétylène (C2H2). Quel est le diagnostic de l'expert ?
+A) L'huile est un peu vieille.
+B) Il y a des décharges partielles mineures.
+C) Il y a eu un arc électrique de très haute énergie (court-circuit franc) à l'intérieur de la cuve.
+D) Une surchauffe lente du papier.
+Réponse : C - Justification : L'acétylène (C2H2) requiert des températures extrêmes (milliers de degrés) pour se former, signature d'un arc.
+Q38. Et si la DGA révèle beaucoup d'Éthylène (C2H4) mais pas d'Acétylène ?
+A) Arc électrique.
+B) Pénétration d'eau.
+C) Un défaut thermique sévère (Surchauffe d'une connexion ou de l'huile > 300°C) sans formation d'étincelles.
+D) Normal.
+Réponse : C - Justification : L'éthylène trace la chaleur (points chauds) sans ionisation de l'huile.
+Q39. Lors de l'essai de court-circuit (Mesure de l'impédance de court-circuit / Ucc%), on court-circuite le secondaire et on monte la tension primaire. Quand arrête-t-on ?
+A) À 100% de la tension nominale.
+B) Dès que le courant circulant dans les enroulements atteint le courant nominal (In). La tension appliquée à ce moment est le Ucc%.
+C) Quand le relais Buchholz déclenche.
+D) Quand le disjoncteur fond.
+Réponse : B - Justification : Cet essai valide la plaque signalétique (ex: Ucc = 10%) et permet de certifier que le transformateur n'a pas subi de déformation (la réactance de fuite changerait).
+Q40. L'essai à vide (No-Load Test) ou d'excitation d'un transformateur permet de mesurer :
+A) Les pertes cuivre (Effet Joule).
+B) Les pertes Fer (pertes magnétiques du noyau par hystérésis et courants de Foucault) et le courant de magnétisation.
+C) La résistance d'isolement.
+D) La rigidité de l'huile.
+Réponse : B - Justification : On applique la tension nominale avec le secondaire ouvert. La puissance active absorbée représente les pertes noyau.
+Q41. Que vérifie-t-on avec le test de "Magnetic Balance" (Équilibre Magnétique) sur un transformateur triphasé ?
+A) Le poids du transformateur.
+B) Qu'il n'y a pas de court-circuit grave entre spires et que le circuit magnétique est continu. L'application d'une tension basse sur la phase centrale induit des tensions symétriques sur les phases latérales.
+C) Le sens de rotation de l'huile.
+D) L'étanchéité de la cuve.
+Réponse : B - Justification : Un test très simple et empirique. Si la somme des tensions induites (V1 + V3) ne correspond pas à V2 (injectée), il y a un défaut noyau ou bobine.
+Q42. Sur un Changeur de Prises en Charge (OLTC), que mesure le test dynamique de transition (OLTC Timing / DRM) ?
+A) La vitesse du vent.
+B) La continuité du courant lors du passage d'une prise à l'autre. Une coupure (Open circuit) due à l'usure de l'interrupteur diverter provoquerait un arc mortel en charge.
+C) La pression d'huile.
+D) La température de l'arc.
+Réponse : B - Justification : L'OLTC ne doit jamais ouvrir le circuit en pleine charge (Make-before-break). Le test enregistre le courant de transition à la milliseconde.
+Q43. Que signifie un test de mesure du Facteur de Puissance (Tan Delta / Capacitance) sur les Traversées (Bushings) HT d'un transformateur ?
+A) Vérifier si l'isolateur est propre.
+B) Vérifier l'état de l'isolation interne (papier imprégné Condenser). Une augmentation de la capacité ou du Tan Delta indique une détérioration (humidité, couches en court-circuit) menant à l'explosion.
+C) Mesurer le courant de la ligne.
+D) Vérifier le niveau d'huile de la cuve.
+Réponse : B - Justification : Les traversées capacitives défaillantes sont une des causes principales d'incendie de transformateurs.
+Q44. Comment teste-t-on le relais Buchholz avant la mise en service ?
+A) En injectant un courant.
+B) Par une action mécanique (bouton test) et/ou en injectant de l'air avec une pompe pour vérifier physiquement le basculement des flotteurs (Alarme puis Déclenchement).
+C) En chauffant l'huile à 100°C.
+D) En secouant le transformateur.
+Réponse : B - Justification : Seule une simulation pneumatique valide que le relais réagira en cas de gaz réel.
+Q45. Lors du test de résistance d'isolement au Megger, le noyau magnétique (Core) par rapport à la terre doit indiquer :
+A) 0 ohm (Court-circuit).
+B) Une valeur d'isolement élevée (ex: > 100 Mégohms), prouvant qu'il n'y a qu'un SEUL point de mise à la terre intentionnel.
+C) Un court-circuit avec la phase A.
+D) Une capacité infinie.
+Réponse : B - Justification : Si le noyau touche la terre à deux endroits (Core ground fault), des courants de Foucault massifs circuleront, brûlant le fer.
+Q46. Quel équipement est utilisé pour vérifier les thermomètres d'huile (OTI) et de bobinage (WTI) ?
+A) Un mégohmmètre.
+B) Un bain chauffant calibré. Les bulbes sont immergés et la température est montée pour vérifier l'exactitude des cadrans et l'activation des contacts (Ventilation, Alarme, Trip).
+C) Un analyseur de gaz.
+D) Un hygromètre.
+Réponse : B - Justification : La vérification physique garantit que les ventilateurs démarreront à la bonne température (ex: 65°C).
+Q47. L'indicateur de Silicagel (Reniflard) sur le conservateur d'huile devient rose ou transparent. Que cela signifie-t-il lors de votre inspection ?
+A) Il fonctionne bien.
+B) Il est saturé d'humidité et ne sèche plus l'air entrant dans le transformateur. Il doit être remplacé.
+C) Il est gelé.
+D) L'huile est trop chaude.
+Réponse : B - Justification : Le silicagel sec est bleu ou orange. Le rose indique la présence d'eau, l'ennemi de l'isolation papier.
+Q48. Quel est le but du test "Sweep Frequency" (SFRA) ?
+A) Écouter la radio.
+B) Détecter un déplacement mécanique des enroulements (deformation) par analyse de la réponse fréquentielle (Empreinte RLC).
+C) Mesurer le rapport de transformation.
+D) Vérifier l'indice horaire.
+Réponse : B - Justification : La géométrie physique dicte la capacitance et l'inductance. Une bosse modifiée sur le graphique indique un problème mécanique.
+Q49. Sur la plaque signalétique, que signifie l'abréviation "ONAF" pour le refroidissement ?
+A) Oil Natural Air Forced (Huile naturelle, Air forcé par ventilateurs).
+B) Oil Null Air Free.
+C) Overload Not Allowed Frequently.
+D) Open Network Air Flow.
+Réponse : A - Justification : Le premier mot est le flux interne (Huile Naturelle thermosiphon), le deuxième est le flux externe (Air Forcé par ventilos).
+Q50. Comment teste-t-on le fonctionnement de la fonction d'image thermique (WTI - Winding Temperature Indicator) sans chauffer tout le transformateur ?
+A) En injectant un courant simulé (via le TC WTI dédié) dans la résistance chauffante du cadran.
+B) En mettant le feu.
+C) En lisant le SCADA.
+D) C'est impossible à tester.
+Réponse : A - Justification : Le WTI additionne la température de l'huile (bulbe) et l'échauffement dû à la charge (résistance chauffée par le courant du TC).
+
+THÈME 4 : ESSAIS DES RELAIS DE PROTECTION (OMICRON) (Q51 à Q70)
+Q51. Dans le test des relais numériques avec une valise d'injection (ex: Omicron CMC 356), que fait concrètement la valise ?
+A) Elle lit le manuel PDF.
+B) Elle injecte des courants (Ampères) et des tensions (Volts) physiques très précis avec des angles spécifiques dans les borniers du relais, simulant un court-circuit pour chronométrer son déclenchement.
+C) Elle modifie le câblage.
+D) Elle teste le SF6.
+Réponse : B - Justification : La valise est un "simulateur de réseau électrique" de très haute précision.
+Q52. Lors du test de la protection de distance (21), l'ingénieur effectue un test de "Reach" (Portée) en injectant une impédance Z = 70% de la ligne. Le relais doit :
+A) Déclencher en Zone 2 (temporisé).
+B) Déclencher en Zone 1 (instantané).
+C) Ne pas déclencher.
+D) Déclencher en Zone 3.
+Réponse : B - Justification : La Z1 est réglée à 80% (instantané). 70% est dans la zone, le relais doit ouvrir le disjoncteur sans délai.
+Q53. Lors du test d'une protection différentielle de transfo (87T), pourquoi trace-t-on la courbe avec un "Pourcentage de Retenue" (Bias / Slope) ?
+A) Pour l'esthétique.
+B) Pour stabiliser le relais : la protection doit être moins sensible (exiger plus de courant différentiel) lors d'un fort court-circuit externe, afin de tolérer la saturation inégale des TC.
+C) Pour accélérer le relais.
+D) Pour bloquer l'Inrush.
+Réponse : B - Justification : Sans la courbe "Bias" (Pente), les erreurs magnétiques des TC feraient déclencher le poste à tort sur défaut lointain.
+Q54. L'ingénieur injecte un courant avec une forte composante harmonique de rang 2 dans la protection 87T. Le relais doit :
+A) Déclencher immédiatement.
+B) Bloquer le déclenchement (Harmonic Restraint), car l'harmonique 2 est la signature typique du courant de magnétisation (Inrush) lors de la mise sous tension.
+C) Fermer le disjoncteur.
+D) Sonner une alarme de température.
+Réponse : B - Justification : L'Inrush current est riche en harmonique 2. Le relais l'utilise pour discerner l'enclenchement d'un vrai court-circuit interne.
+Q55. Comment teste-t-on la fonction "Défaillance Disjoncteur" (Breaker Failure / 50BF) ?
+A) On éteint l'alimentation DC.
+B) On simule un défaut (ex: relais 21), ET on maintient le courant injecté (simulant un disjoncteur coincé fermé). Après la temporisation 50BF (ex: 150ms), le relais émet un ordre de déclenchement Barre.
+C) On casse le disjoncteur.
+D) On enlève le gaz SF6.
+Réponse : B - Justification : Le 50BF intervient si le courant continue de circuler après l'ordre d'ouverture. C'est la simulation exacte de ce cas.
+Q56. Le relais de vérification de synchronisme (ANSI 25) doit bloquer la fermeture si :
+A) Les tensions, les fréquences (Delta f) ou les angles de phase (Delta Angle) entre le réseau et la ligne sont en dehors des fenêtres de tolérance programmées.
+B) Le courant est trop fort.
+C) Le relais Buchholz est en alarme.
+D) La température dépasse 50°C.
+Réponse : A - Justification : Le testeur Omicron fait glisser les fréquences et les angles pour trouver les points exacts de blocage (Slip frequency).
+Q57. Lors du test d'un relais directionnel (ANSI 67), on fait varier l'angle entre V et I (MTA - Maximum Torque Angle) pour s'assurer que :
+A) Le relais déclenche dans n'importe quelle direction.
+B) Le relais déclenche UNIQUEMENT dans le sens "Avant" (Forward, vers le défaut) et bloque le déclenchement dans le sens "Arrière" (Reverse).
+C) L'écran fonctionne.
+D) Le facteur de puissance est corrigé.
+Réponse : B - Justification : L'angle de phase permet au relais de localiser le sens de circulation de l'énergie du court-circuit (vital en réseau bouclé).
+Q58. Qu'est-ce que le test "End-to-End" (Bout-en-Bout) d'une ligne de transport ?
+A) Tirer le câble sur 100 km.
+B) Deux ingénieurs d'essais aux deux extrémités de la ligne synchronisent leurs valises Omicron par GPS pour injecter des défauts simultanés, validant ainsi la téléprotection (CPL/Fibre) et les accélérations de zone.
+C) Couper le courant des deux côtés.
+D) Appeler par téléphone.
+Réponse : B - Justification : C'est le seul moyen de tester les schémas de communication critiques (POTT, PUTT, Blocking) qui comparent les décisions des deux relais.
+Q59. Dans un environnement IEC 61850 numérique, comment l'ingénieur valide-t-il l'envoi d'un ordre de déclenchement (GOOSE) entre deux relais ?
+A) Avec un multimètre.
+B) Avec un "Sniffer" réseau (ex: IEDScout, Wireshark) branché sur le switch Ethernet pour lire la variable booléenne (True/False) dans la trame Multicast GOOSE.
+C) En écoutant le clic du relais.
+D) En montant la tension.
+Réponse : B - Justification : Les fils de cuivre (110V) sont remplacés par des trames Ethernet invisibles. L'outil logiciel remplace le multimètre.
+Q60. Le test d'une protection de surintensité à temps inverse (ANSI 51) requiert de vérifier :
+A) Seulement le seuil de démarrage (Pick-up).
+B) Plusieurs points sur la courbe (ex: 2xIn, 5xIn) pour prouver que le temps de déclenchement respecte la formule mathématique (ex: IEC Standard Inverse).
+C) L'angle de phase.
+D) Le niveau de gaz SF6.
+Réponse : B - Justification : Plus le courant de court-circuit est fort, plus le relais doit agir vite. L'injection valide cette relation non-linéaire.
+Q61. La protection de Terre Sensible (SEF / 51N) est réglée avec des seuils très bas (ex: 0.05 A secondaire). Pourquoi ?
+A) Pour économiser de l'énergie.
+B) Pour détecter des défauts à la terre hautement résistants (ex: câble sur sable sec, arbre), que la protection de phase (50) ne peut pas voir car le courant est trop faible.
+C) Pour les oiseaux.
+D) C'est une erreur de conception.
+Réponse : B - Justification : Ces défauts faibles ne feront pas fondre le fil, mais sont mortels. Le SEF surveille la somme résiduelle 3I0.
+Q62. Lors de la vérification de la stabilité d'une protection différentielle de barre (87B), comment l'ingénieur simule-t-il un défaut EXTERNE ?
+A) Il éteint le relais.
+B) Il injecte un courant primaire entrant par une baie (ex: Ligne 1) et le fait sortir par une autre baie (ex: Ligne 2). Le relais doit lire "Idiff = Zéro" et NE PAS déclencher.
+C) Il débranche les TC.
+D) Il fait un court-circuit sur la barre.
+Réponse : B - Justification : Le test de "Through-fault" est crucial. S'il y a la moindre erreur de rapport TC ou de filerie croisée, le relais déclenchera à tort.
+Q63. Sur un alternateur ou gros moteur, que détecte le relais de séquence inverse (ANSI 46) ?
+A) Un sens de rotation physique inversé.
+B) Un déséquilibre des courants de phase (ex: rupture d'un conducteur) générant un champ tournant inverse qui échauffe gravement le rotor par courants de Foucault.
+C) Une baisse de tension.
+D) Une surintensité triphasée.
+Réponse : B - Justification : Le déséquilibre de charge est fatal pour les machines tournantes (I2?t).
+Q64. Quel est le but du relais de Puissance Inverse (ANSI 32) sur un générateur ?
+A) Augmenter la tension.
+B) Empêcher le générateur de fonctionner en moteur électrique (et de soutirer de l'énergie du réseau) s'il perd sa force motrice (turbine en panne).
+C) Freiner le moteur.
+D) Couper l'excitation.
+Réponse : B - Justification : La marche en moteur endommagerait la turbine (ex: pales de turbine à gaz/vapeur).
+Q65. Lors du test d'un réenclencheur (ANSI 79), on vérifie le "Dead Time" (Temps mort). Qu'est-ce que c'est ?
+A) Le temps de chargement du relais.
+B) Le temps d'attente (ex: 300 ms) entre l'ouverture du disjoncteur sur défaut et sa refermeture automatique, permettant à l'arc du défaut fugitif de s'éteindre et à l'air de se désioniser.
+C) Le temps de pause du personnel.
+D) Le temps de communication du SCADA.
+Réponse : B - Justification : Si on referme trop vite, l'arc n'a pas disparu et le défaut est réamorcé.
+Q66. Que vérifie-t-on avec la fonction "Trip Circuit Supervision" (74TC) ?
+A) La température de la bobine.
+B) Qu'un très faible courant de contrôle traverse en permanence la bobine d'ouverture du disjoncteur, confirmant que le fil n'est pas coupé.
+C) L'usure du disjoncteur.
+D) Le gaz SF6.
+Réponse : B - Justification : Sans continuité de la bobine, le disjoncteur sera incapable de s'ouvrir lors d'un vrai court-circuit.
+Q67. La fonction Sous-tension (27) et Surtension (59) ont souvent un paramètre de "Drop-off ratio" (Taux de retombée). Qu'est-ce que cest ?
+A) La vitesse de chute.
+B) La différence (hystérésis) entre la valeur d'enclenchement de l'alarme et la valeur à laquelle l'alarme disparaît, évitant les bagottements (chattering) du contact.
+C) Le rapport des condensateurs.
+D) Un test de résistance.
+Réponse : B - Justification : L'hystérésis évite que le relais ne clignote si la tension oscille juste autour du seuil.
+Q68. Quelle est la particularité d'un relais différentiel de ligne (87L) testé en End-to-End ?
+A) Il ne protège que le câble.
+B) Le relais local doit recevoir les valeurs échantillonnées des courants (vecteurs) du relais distant via fibre optique pour calculer le courant différentiel global. Les horloges doivent être synchronisées.
+C) Il fonctionne sans TC.
+D) Il est analogique.
+Réponse : B - Justification : Contrairement au 87T local, le 87L compare des courants distants de dizaines de kilomètres, nécessitant une télécom parfaite.
+Q69. Dans un schéma de protection, à quoi sert le relais de "Discordance de pôles" (ANSI 52D) ?
+A) À changer les couleurs des phases.
+B) À détecter si un pôle du disjoncteur reste fermé alors que les deux autres sont ouverts, et à forcer l'ouverture tripolaire pour éviter les courants homopolaires dans le réseau.
+C) À mesurer le SF6.
+D) À communiquer avec le SCADA.
+Réponse : B - Justification : Un pôle coincé est un défaut asymétrique gravissime pour les générateurs du réseau.
+Q70. Un "Zone 3" de relais de distance est généralement orienté comment ?
+A) En arrière (Reverse), pour protéger la barre du poste local (Backup).
+B) Toujours en avant.
+C) Il n'existe pas.
+D) En WiFi.
+Réponse : A - Justification : La Z3 est souvent utilisée comme protection de secours arrière longue temporisation (ex: 1 seconde).
+
+THÈME 5 : APPAREILLAGES ET POSTES (DISJONCTEURS, GIS) (Q71 à Q85)
+Q71. Pendant le test de chronométrage (Timing Test / Analyzer) d'un disjoncteur, la "Discordance des pôles" (Pole Spread) mesurée doit être :
+A) Supérieure à 1 seconde.
+B) Extrêmement faible (souvent < 3 millisecondes) pour garantir que les 3 phases se ferment/s'ouvrent simultanément, évitant les asymétries transitoires.
+C) De 500 ms.
+D) Nulle.
+Réponse : B - Justification : Une fermeture désynchronisée crée de violentes perturbations et courants homopolaires sur le réseau THT.
+Q72. Que permet de mesurer la "Résistance Dynamique" (DRM - Dynamic Resistance Measurement) d'un disjoncteur ?
+A) La résistance du moteur.
+B) La résistance EN COURS de mouvement (ouverture), permettant de visualiser la longueur et l'usure de la pointe d'arc (Arcing Contact) sans avoir à vider le gaz SF6 de la cuve.
+C) La résistance du câble HT.
+D) La température du gaz.
+Réponse : B - Justification : Le contact d'arc en tungstène s'use à chaque coupure. S'il est détruit, l'arc se fera sur les contacts principaux en cuivre, ce qui fondra le disjoncteur.
+Q73. Lors du test de résistance de contact statique (Micro-ohmmètre, ex: sous 100A DC), une valeur de 450 µΩ pour une limite de 50 µΩ indique :
+A) Une fuite de SF6.
+B) Une usure, calamine ou mauvais serrage des contacts principaux. Le passage de 2000A créera un point chaud extrême menant à l'incendie (P=RI?).
+C) Que la batterie est faible.
+D) Rien de grave.
+Réponse : B - Justification : Des milliohms suffisent à générer des milliers de watts de chaleur mortelle.
+Q74. Comment teste-t-on la fonction "Minimum Pick-up Voltage" de la bobine de déclenchement d'un disjoncteur ?
+A) On injecte 220V AC.
+B) On abaisse la tension d'alimentation DC (ex: à 70% de la valeur nominale, soit 77V pour un système 110V) et on vérifie que la bobine est toujours capable d'ouvrir le disjoncteur.
+C) On coupe le courant.
+D) On chauffe la bobine.
+Réponse : B - Justification : En cas de black-out, les batteries se vident. Le disjoncteur DOIT pouvoir déclencher même avec une tension de batterie faible.
+Q75. Quel est l'objectif du test "Anti-Pompage" lors du commissioning d'un disjoncteur ?
+A) Vérifier l'huile.
+B) S'assurer que si les ordres de "Fermeture" et d'"Ouverture" sont envoyés simultanément, le disjoncteur ne va pas "pomper" (cycles rapides F-O-F-O), ce qui détruirait sa mécanique.
+C) Mesurer le gaz.
+D) Nettoyer les contacts.
+Réponse : B - Justification : L'anti-pompage est un relais ou circuit logique qui bloque une nouvelle fermeture tant que la commande précédente n'est pas relâchée.
+Q76. Lors du contrôle des alarmes du densimètre SF6, comment l'agent d'essais doit-il procéder pour que le test soit valide ?
+A) Il appuie sur un bouton sur l'écran.
+B) Il utilise une vanne et une bouteille pour baisser physiquement (pneumatiquement) la pression de gaz dans le densimètre, et vérifie le basculement réel des contacts (Alarme Stade 1, puis Lockout Stade 2).
+C) Il tape sur le cadran.
+D) Il vide tout le disjoncteur.
+Réponse : B - Justification : Un simple shunt électrique (jumper) ne prouve pas que l'aiguille mécanique et les micro-switchs du densimètre fonctionnent.
+Q77. Dans un Poste Blindé (GIS - Gas Insulated Substation), l'essai de tension appliquée finale (HV AC Withstand Test) sert à :
+A) Faire briller les tubes.
+B) Soumettre l'ensemble du poste SF6 à une très haute tension AC (ex: 80% de la tension d'essai usine) pour certifier l'absence de particules métalliques laissées lors du montage, d'outils oubliés ou d'humidité.
+C) Charger les batteries.
+D) Tester les relais.
+Réponse : B - Justification : C'est le test "Go / No-Go". S'il reste de la poussière ou une erreur d'isolateur, un claquage interne se produira.
+Q78. Pourquoi associe-t-on souvent un équipement UHF (Ultra High Frequency) lors du test HV AC du GIS ?
+A) Pour écouter la radio.
+B) Pour détecter et localiser des Décharges Partielles (PD) infimes invisibles, signes précurseurs de défaut (particules libres rebondissant dans le gaz).
+C) Pour communiquer.
+D) Pour chauffer le gaz.
+Réponse : B - Justification : La mesure acoustique ou UHF est le seul moyen de trouver un clou ou une limaille d'aluminium vibrant sous l'effet du champ électrique avant l'explosion.
+Q79. Le test "First Trip" (Premier déclenchement) est effectué avant les opérations de maintenance de routine. Pourquoi ?
+A) Pour voir si le disjoncteur est joli.
+B) Il enregistre le courant de bobine et le temps de réponse lors du TOUT PREMIER ordre d'ouverture après des mois d'inactivité, révélant les problèmes de lubrification (gommage) de la mécanique.
+C) Pour tester l'alarme.
+D) Il ne sert à rien.
+Réponse : B - Justification : Si on actionne le disjoncteur 3 fois avant de mesurer, on "débloque" la mécanique et on masque le vrai problème de gommage qui aurait eu lieu lors d'un vrai défaut réseau.
+Q80. Sur l'analyseur de disjoncteur (Travel curve), que représente la notion de "Contact Wipe" (Pénétration / Recouvrement) ?
+A) Le nettoyage des contacts.
+B) La distance de glissement supplémentaire du contact mobile dans le contact fixe après le premier toucher électrique, garantissant une pression et une surface de contact optimales.
+C) La course de la bobine.
+D) L'écartement des cornes.
+Réponse : B - Justification : Un faible "Wipe" signifie que le contact repose à peine, augmentant la résistance (Point chaud).
+Q81. À quoi sert le "Pre-insertion Resistor" (PIR - Résistance de pré-insertion) testé sur certains disjoncteurs THT ?
+A) Chauffer le gaz.
+B) Insérer une résistance pendant quelques millisecondes avant la fermeture des contacts principaux pour amortir les surtensions de manœuvre lors de l'enclenchement de très longues lignes à vide.
+C) Mesurer le courant.
+D) Allumer une lampe.
+Réponse : B - Justification : Le testeur doit prouver que le contact PIR ferme bien ~10ms avant le contact principal.
+Q82. Comment teste-t-on l'intégrité de l'ampoule à vide d'un disjoncteur Moyenne Tension (Vacuum Circuit Breaker) ?
+A) On regarde à l'intérieur.
+B) En appliquant une Haute Tension (Hipot AC/DC) aux bornes du contact ouvert. S'il y a une perte de vide (fuite d'air), le gaz interne s'ionisera et le disjoncteur claquera (Fail).
+C) On injecte du gaz.
+D) On pèse l'ampoule.
+Réponse : B - Justification : L'air a une très faible rigidité diélectrique comparé au vide absolu. Si la bouteille a fui, elle ne tient plus la tension.
+Q83. Lors du commissioning d'un sectionneur de terre (Earth Switch), le test critique d'Interverrouillage (Interlock) consiste à :
+A) Vérifier la couleur du cadenas.
+B) Prouver qu'il est ÉLECTRIQUEMENT et MÉCANIQUEMENT IMPOSSIBLE de fermer les couteaux de terre si le sectionneur de barre/ligne est fermé et sous tension.
+C) Mettre de l'huile.
+D) Vérifier le SCADA.
+Réponse : B - Justification : Ce test sauve des vies. Fermer une terre sur un jeu de barre vif est une erreur catastrophique.
+Q84. Quel est le rôle du "Moteur de réarmement" (Spring Charging Motor) d'un disjoncteur ?
+A) Faire avancer le disjoncteur.
+B) Comprimer le puissant ressort d'enclenchement immédiatement après une manœuvre, le préparant pour le cycle suivant (ex: cycle O-C-O). L'ingénieur teste son temps de charge et son courant.
+C) Faire tourner le gaz SF6.
+D) Refroidir la cuve.
+Réponse : B - Justification : Un moteur qui peine (courant élevé ou temps de charge long) va griller, rendant le disjoncteur incapable de se refermer.
+Q85. Qu'est-ce qu'une "alarme de discordance de pôles" (Pole Discrepancy) ?
+A) Une alarme de température.
+B) Une sécurité déclenchée lorsqu'un pôle du disjoncteur reste fermé alors que les deux autres se sont ouverts, forçant le déclenchement général.
+C) Un défaut logiciel.
+D) Une perte de communication.
+Réponse : B - Justification : Testée lors du commissioning, cette logique est vitale pour éviter de déséquilibrer les générateurs connectés au réseau.
+
+THÈME 6 : MISE À LA TERRE, SCADA ET COMMISSIONING GÉNÉRAL (Q86 à Q100)
+Q86. Quelle est la méthode de référence pour mesurer avec précision la résistance du maillage de terre (Earthing Grid) d'un grand poste HT ?
+A) Un simple multimètre Ohm.
+B) La méthode de la "Chute de potentiel" (Fall of Potential / Règle des 62%) utilisant 3 ou 4 piquets avec injection de courant, en éloignant le piquet C2 à l'infini des zones d'influence.
+C) Le test de batterie.
+D) L'analyse d'huile.
+Réponse : B - Justification : La sonde C2 (Courant) doit être placée à des centaines de mètres pour que la lecture de tension (P2) montre un palier plat (résistance réelle du sol).
+Q87. Qu'est-ce que le test "Step and Touch Voltage" (Tension de Pas et de Contact) réalisé lors du Commissioning de poste ?
+A) Mesurer la taille des marches d'escalier.
+B) Injecter un courant simulé dans la terre du poste pour prouver que les gradients de tension en surface ne tueront pas un humain marchant ou touchant une armoire lors d'un vrai court-circuit (ex: 40 kA).
+C) Tester l'écran tactile du SCADA.
+D) Mesurer le courant continu.
+Réponse : B - Justification : La conception du maillage (et de l'ajout de gravier) doit garantir que les potentiels restent sous les seuils de fibrillation ventriculaire (ex: IEC 60479).
+Q88. Quel est le but du "Bonding Test" (Test de continuité des masses) ?
+A) Souder des câbles.
+B) Injecter 100A DC entre chaque structure métallique (armoires, châssis) et le réseau principal de terre pour prouver que la résistance de liaison est quasi-nulle (< milliohms).
+C) Coller les composants.
+D) Mesurer le SF6.
+Réponse : B - Justification : Une mauvaise soudure ou un boulon rouillé signifie que le châssis montera à la pleine tension en cas de défaut interne (Danger Touch Voltage).
+Q89. Qu'est-ce que le "Point-to-Point Test" (Test point par point) dans le Commissioning SCADA ?
+A) Tracer des lignes sur un plan.
+B) L'agent sur le terrain actionne physiquement chaque équipement ou alarme (ex: Trip relais), et le Dispatcher au centre de contrôle vérifie que le bon point clignote sur son écran (IHM).
+C) Tester le WiFi.
+D) Mesurer les câbles réseau.
+Réponse : B - Justification : Test fastidieux mais obligatoire pour garantir qu'il n'y a pas d'erreur de base de données (ex: déclenchement de la ligne 1 qui s'affiche comme ligne 2).
+Q90. Comment vérifie-t-on la capacité réelle d'un banc de batteries (VCC) de poste ?
+A) Avec un voltmètre.
+B) Par un test de décharge (Discharge Test) contrôlé avec un banc de résistances (Load bank), chronométrant le temps mis pour atteindre la tension de fin de décharge selon la norme (ex: profil 10 heures).
+C) En coupant le secteur.
+D) En pesant l'acide.
+Réponse : B - Justification : Seule une décharge complète certifie la capacité réelle (Ah) et repère les éléments individuels faibles (Cellules mortes).
+Q91. Quel est l'impact de "l'Ondulation résiduelle" (AC Ripple) mesurée en sortie des chargeurs de batteries ?
+A) Ça charge plus vite.
+B) Un Ripple AC trop élevé chauffe les batteries, détruit les plaques internes et raccourcit dramatiquement leur durée de vie.
+C) Ça améliore les relais.
+D) Aucun impact.
+Réponse : B - Justification : Le chargeur doit fournir un DC pur. Le contrôle de l'ondulation avec un oscilloscope ou multimètre AC est crucial.
+Q92. Qu'est-ce que la matrice des interverrouillages (Interlock Matrix) testée par l'ingénieur d'essais ?
+A) Un jeu vidéo.
+B) Un tableau croisé listant toutes les conditions de sécurité pour manœuvrer chaque organe. L'ingénieur doit tester chaque combinaison pour prouver qu'une fausse manœuvre (ex: ouvrir sectionneur en charge) est bloquée.
+C) Le schéma de la charpente.
+D) Le tableau des courants.
+Réponse : B - Justification : Le test systématique de l'interlock (tant matériel que logiciel via SCADA) prévient 90% des erreurs humaines en exploitation.
+Q93. En métrologie et SCADA, à quoi sert le test "Loop Calibration" (Étalonnage de boucle) d'un transducteur (ex: 4-20mA) ?
+A) Tester la résistance du câble.
+B) Injecter une grandeur physique (ex: Pression/Température) et vérifier que la lecture sur le SCADA lointain affiche exactement la même valeur, certifiant la précision de bout-en-bout.
+C) Boucler le réseau Ethernet.
+D) Tester l'ondulation.
+Réponse : B - Justification : Si un transducteur MW dérive, le Dispatching prendra de mauvaises décisions d'équilibrage du réseau national.
+Q94. Avant la mise sous tension (Energization), pourquoi applique-t-on le concept de "Soaking" (Trempage / Maintien sous tension à vide) pour un nouveau transformateur ?
+A) Pour le laver.
+B) Le transformateur est maintenu sous tension nominale, sans charge, pendant 24 à 48 heures pour permettre à l'huile de dégazer, stabiliser les champs diélectriques et détecter d'éventuels points chauds latents.
+C) Pour refroidir le métal.
+D) Pour roder les ventilateurs.
+Réponse : B - Justification : C'est la période de surveillance critique avant de faire passer des MégaWatts commerciaux dans l'appareil.
+Q95. L'essai de "Mesure de la Résistivité du Sol" (Méthode de Wenner, 4 piquets) est effectué AVANT la construction du poste. Pourquoi ?
+A) Pour chercher de l'eau.
+B) Pour déterminer l'espacement et la profondeur nécessaires du maillage de cuivre, la longueur des piquets, et si le sol a besoin de traitements chimiques pour atteindre la résistance cible (ex: < 1 Ohm).
+C) Pour tester le ciment.
+D) Pour les fondations.
+Réponse : B - Justification : Un sol très résistant (ex: roche, sable sec) imposera des piquets profonds pour atteindre la nappe phréatique.
+Q96. Dans un poste neuf, l'ingénieur d'essais simule le déclenchement d'un relais de protection "Buchholz" sur le transformateur. Quelles actions "Trip" DOIVENT se produire simultanément (Trip Matrix) ?
+A) Seul le disjoncteur HT s'ouvre.
+B) Le disjoncteur HT, le disjoncteur BT, et le disjoncteur de couplage éventuel s'ouvrent ; le relais Lockout 86 s'active ; un signal SCADA et une alarme locale sont générés.
+C) Seul le ventilateur démarre.
+D) Le disjoncteur HT se referme.
+Réponse : B - Justification : Le test des "Schémas de déclenchement" (Trip logic) valide que le défaut est totalement encerclé et isolé du reste du monde.
+Q97. Que permet de vérifier l'essai d'impédance de ligne (Line Impedance Measurement) réalisé en injectant des courants hors fréquence (ex: 55Hz) avant la mise en service ?
+A) Le poids du câble.
+B) De mesurer les vraies valeurs Z1, Z0 (Impédances directe et homopolaire) de la ligne réelle, paramètres vitaux pour le réglage précis (Settings) du relais de distance (21) et du localisateur de défaut.
+C) L'effet corona.
+D) La température maximale.
+Réponse : B - Justification : Les calculs théoriques diffèrent souvent de la réalité (sag, nature du sol). La mesure physique (hors 50Hz pour éviter le bruit d'induction) affine la sécurité.
+Q98. Lors du Commissioning, l'ingénieur vérifie le "Coordination de l'isolement" (Insulation Coordination). De quoi s'agit-il ?
+A) Aligner les couleurs des câbles.
+B) S'assurer que le niveau de protection du parafoudre (Lightning Arrester) est inférieur au niveau de tenue au choc (BIL) de l'équipement protégé (Transfo), garantissant que le parafoudre agira toujours en premier.
+C) Coordonner les temps des relais.
+D) Mesurer les isolateurs.
+Réponse : B - Justification : Si le BIL du transfo est plus faible que le seuil du parafoudre, le transfo explosera avant que le parafoudre ne le protège.
+Q99. L'utilisation d'une caméra infrarouge (Thermographie) lors des premiers jours d'exploitation en charge (Load soaking) permet de :
+A) Prendre des photos souvenir.
+B) Détecter un mauvais serrage au niveau des pinces de raccordement, des manchons ou des bornes, qui apparaîtrait comme un "Point chaud" (Hot spot) par effet Joule bien avant de fondre.
+C) Mesurer la tension du câble.
+D) Analyser le gaz SF6.
+Réponse : B - Justification : C'est le meilleur outil de maintenance prédictive pour valider la qualité des milliers de serrages mécaniques (boulons, cosses) effectués par les monteurs.
+Q100. Lors du test d'un relais de défaut d'arc (Arc Flash Relay) optique, on utilise un flash d'appareil photo ou stroboscope puissant. Pourquoi ?
+A) Pour prendre l'équipe en photo.
+B) Le relais utilise des fibres optiques (lentilles) pour détecter la lumière ultra-intense (flash) de l'arc, déclenchant le disjoncteur en < 2ms (bien avant les relais de surintensité), sauvant le tableau de la destruction. L'essai simule cet arc.
+C) Pour tester l'éclairage de secours.
+D) Pour nettoyer le capteur.
+Réponse : B - Justification : Les cellules Moyenne Tension sont détruites par l'énergie de l'arc si elles attendent le temps des protections 51 classiques. La détection optique est ultra-rapide.
+
+THÈME 1 : TRANSFORMATEURS DE MESURE (TC ET TT) (Q1 à Q10)
+Q1. Pourquoi est-il strictement interdit d'ouvrir le circuit secondaire d'un Transformateur de Courant (TC) dont le primaire est sous tension ?
+A) Le TC va geler.
+B) Le relais de distance va se bloquer.
+C) Le noyau sature instantanément, induisant des pics de tension de plusieurs kV aux bornes ouvertes, détruisant l'isolant et menaçant l'opérateur de mort.
+D) Le courant réseau s'effondre à zéro.
+Réponse : C - Justification : Sans le courant secondaire pour créer un flux démagnétisant, la tension induite (E = N.d?/dt) explose à des valeurs fatales.
+Q2. Que se passe-t-il si un technicien crée un court-circuit franc aux bornes secondaires d'un Transformateur de Tension (TT) sous tension ?
+A) Rien, le TT est conçu pour supporter cela.
+B) Un courant énorme va y circuler, brûlant le bobinage et pouvant faire exploser le TT si les fusibles (MCB) ne fondent pas.
+C) La tension primaire augmente proportionnellement.
+D) Le relais différentiel se bloque.
+Réponse : B - Justification : Le TT est une source de tension. Un court-circuit secondaire équivaut à un courant de défaut massif (I = U / Z_très_faible).
+Q3. Dans la courbe de magnétisation d'un TC, comment définit-on le point de coude (Knee Point) ?
+A) Le point où la tension maximale est atteinte.
+B) Le point où une augmentation de 10% de la tension d'excitation entraîne une augmentation de 50% du courant magnétisant.
+C) Le point où le courant secondaire s'inverse.
+D) Le point de rupture physique du câble.
+Réponse : B - Justification : C'est la définition stricte de la norme IEC. Au-delà de ce point, le TC sature et ne reproduit plus fidèlement le courant primaire.
+Q4. Que signifie la classe "5P20" sur la plaque signalétique d'un Transformateur de Courant ?
+A) Tension de 5 kV et poids de 20 kg.
+B) Précision de classe 5 pour le comptage, jusqu'à 20 Ampères.
+C) TC de Protection (P) avec une erreur composite maximale de 5% lorsque le courant atteint 20 fois le courant nominal (In).
+D) TC à 5 noyaux magnétiques.
+Réponse : C - Justification : Le "P" désigne la Protection. "20" est l'ALF (Accuracy Limit Factor), indiquant sa capacité à ne pas saturer avant 20xIn.
+Q5. Lors d'un test de polarité (Flick Test) avec une pile 9V sur un TC, si la polarité (P1-P2 / S1-S2) est correcte, que fait le galvanomètre à la fermeture du circuit ?
+A) L'aiguille ne bouge pas.
+B) Elle dévie brusquement dans le sens positif (droite) puis revient à zéro.
+C) Elle dévie dans le sens négatif (gauche).
+D) Elle oscille continuellement.
+Réponse : B - Justification : Selon la loi de Lenz, l'induction crée un pulse de tension positif si le câblage respecte les bornes homologues.
+Q6. Qu'appelle-t-on la "charge de précision" (Burden) d'un Transformateur de Courant ?
+A) Le poids physique de son noyau en fer.
+B) L'impédance totale du circuit secondaire connecté (câbles + relais) exprimée en VA (Volt-Ampères).
+C) La charge active du réseau 400 kV.
+D) L'huile contenue dans la cuve.
+Réponse : B - Justification : Si la charge (Burden) connectée dépasse la valeur de la plaque, le TC saturera prématurément lors d'un défaut.
+Q7. Sur les lignes THT, on utilise souvent des CVT (Capacitor Voltage Transformers). Quel est leur double rôle ?
+A) Mesurer le courant continu et alternatif.
+B) Mesurer la tension (via un diviseur capacitif) ET servir de dispositif de couplage pour les signaux de télécommunication haute fréquence (CPL).
+C) Augmenter la puissance réactive et refroidir la ligne.
+D) Protéger contre les coups de foudre directs.
+Réponse : B - Justification : Le diviseur capacitif abaisse la THT économiquement et permet d'injecter la haute fréquence de la Téléprotection.
+Q8. Combien de points de mise à la terre doit posséder le circuit secondaire en étoile d'un jeu de 3 TC ?
+A) Aucun, il doit être flottant.
+B) Exactement un seul point de mise à la terre.
+C) Un point par relais connecté.
+D) Uniquement sur la phase B.
+Réponse : B - Justification : Mettre le secondaire à la terre à deux endroits différents créerait des courants de boucle faussant les mesures des relais.
+Q9. Quel est l'objectif de l'enroulement monté en "Triangle Ouvert" (Broken Delta) sur un groupe de Transformateurs de Tension ?
+A) Alimenter les radiateurs du poste.
+B) Amortir les oscillations de ferro-résonance et fournir une tension résiduelle (3V0) pour les relais de défaut à la terre directionnels (67N).
+C) C'est une erreur de câblage.
+D) Multiplier la tension par trois.
+Réponse : B - Justification : En condition saine, la somme des tensions est nulle. Lors d'un défaut terre, une tension V0 apparaît aux bornes du triangle ouvert.
+Q10. Un TC de classe de mesure "0.2s" est principalement destiné à :
+A) La protection différentielle de barres.
+B) La protection contre la foudre.
+C) Le comptage tarifaire de très haute précision (facturation).
+D) La protection Défaillance disjoncteur.
+Réponse : C - Justification : Une classe 0.2 garantit une erreur d'amplitude extrêmement faible (<0.2%). Il sature tôt pour protéger les compteurs lors des défauts.
+
+THÈME 2 : RELAIS DE PROTECTION ET CODES ANSI (Q11 à Q20)
+Q11. Quel phénomène naturel peut provoquer le déclenchement intempestif de la protection différentielle (87T) lors de la mise sous tension d'un transformateur ?
+A) Le courant d'enclenchement magnétisant (Inrush current).
+B) Le blocage du régleur en charge.
+C) Une surtension atmosphérique.
+D) Un court-circuit sur la ligne distante.
+Réponse : A - Justification : Le courant Inrush n'apparaît qu'au primaire, créant une différence apparente lue comme un défaut. Il est bloqué par la détection de l'harmonique 2.
+Q12. En protection de distance (ANSI 21), qu'est-ce que le phénomène de "Over-reach" (Dépassement de portée) ?
+A) Le relais refuse de déclencher en Zone 1.
+B) Le relais déclenche à tort pour un défaut situé hors de sa zone de protection (ex: sur la ligne adjacente) suite à une erreur de mesure d'impédance.
+C) Le relais augmente sa tension d'alimentation.
+D) Le dépassement du temps de communication.
+Réponse : B - Justification : L'Over-reach compromet la sélectivité du réseau en ouvrant des lignes saines.
+Q13. Dans une protection de distance, pourquoi la Zone 2 (Z2) est-elle toujours temporisée (ex: 300 ms) ?
+A) Pour laisser le temps au Dispatching de valider le défaut.
+B) Pour des raisons de sélectivité chronométrique : elle déborde sur la ligne adjacente, il faut laisser le relais de cette ligne agir en premier (Zone 1).
+C) Pour charger les condensateurs du relais.
+D) C'est une limite matérielle du processeur.
+Réponse : B - Justification : La Zone 2 est une protection de secours (Backup) pour le poste distant.
+Q14. Quel est le rôle vital de la protection 50BF (Breaker Failure) ?
+A) Refermer automatiquement la ligne.
+B) Mesurer l'usure des contacts du disjoncteur.
+C) Si le disjoncteur refuse de s'ouvrir suite à un ordre de déclenchement, elle isole le défaut en déclenchant tous les disjoncteurs adjacents du jeu de barres.
+D) Détecter les fuites de gaz SF6.
+Réponse : C - Justification : C'est la protection locale de secours ultime pour sauver la stabilité du réseau.
+Q15. Pourquoi utilise-t-on une protection de surintensité DIRECTIONNELLE (67) sur un réseau bouclé ou maillé ?
+A) Pour mesurer la puissance réactive.
+B) Pour s'assurer que le relais ne déclenche que si l'énergie du court-circuit s'écoule "vers" la zone protégée, garantissant la sélectivité.
+C) Pour inverser le sens de rotation des moteurs.
+D) Pour réduire le coût des installations.
+Réponse : B - Justification : Le relais compare l'angle entre U et I pour déterminer si le défaut est "Avant" (Forward) ou "Arrière" (Reverse).
+Q16. Que fait le relais de verrouillage ANSI 86 (Lockout Relay) ?
+A) Il verrouille la porte de la salle des relais.
+B) Il bloque la fermeture (réenclenchement) du disjoncteur jusqu'à ce qu'un opérateur réarme manuellement le relais suite à un défaut grave (ex: 87T ou Buchholz).
+C) Il régule la température du transformateur.
+D) Il crypte les communications.
+Réponse : B - Justification : Empêche la remise sous tension accidentelle sur un défaut interne permanent destructeur.
+Q17. Le relais de vérification de synchronisme (ANSI 25) bloque la fermeture d'un disjoncteur si :
+A) Le gaz SF6 est trop froid.
+B) La différence de Tension, de Fréquence ou l'Angle de phase entre les deux réseaux dépasse les seuils tolérés.
+C) Le courant de la ligne est trop fort.
+D) L'ordinateur SCADA est éteint.
+Réponse : B - Justification : Coupler des réseaux asynchrones provoquerait des contraintes électrodynamiques et mécaniques cataclysmiques.
+Q18. La protection Terre Sensible ou Homopolaire (SEF / 51N) est utilisée spécifiquement pour détecter :
+A) Un court-circuit triphasé franc.
+B) Un défaut à la terre fortement résistant (ex: câble tombé sur du sable sec ou une branche d'arbre), produisant un courant de fuite de quelques ampères seulement.
+C) Une surcharge de moteur.
+D) Une rupture de neutre.
+Réponse : B - Justification : Les protections de phase (50/51) ne "voient" pas ces faibles courants. Le SEF surveille la somme des courants 3I0.
+Q19. Sur un groupe électrogène, à quoi sert le relais de Puissance Inverse (ANSI 32) ?
+A) À augmenter l'excitation de l'alternateur.
+B) À empêcher l'alternateur de fonctionner en moteur s'il perd sa turbine d'entraînement, ce qui endommagerait la mécanique.
+C) À protéger contre la foudre.
+D) À inverser le courant continu.
+Réponse : B - Justification : Si la vapeur ou le gaz s'arrête, l'alternateur absorbe des MW du réseau (Reverse Power) pour continuer à tourner.
+Q20. Que surveille la fonction ANSI 74TC (Trip Circuit Supervision) ?
+A) La température du local.
+B) La continuité électrique de la bobine de déclenchement du disjoncteur et de son câblage.
+C) Le niveau d'huile du transformateur.
+D) L'usure des disjoncteurs.
+Réponse : B - Justification : Génère une alarme si le fil de la bobine d'ouverture est coupé, avertissant que le disjoncteur est paralysé.
+
+THÈME 3 : CONTRÔLE CLASSIQUE ET AUTOMATISMES (Q21 à Q30)
+Q21. Dans le câblage d'un bouton d'Arrêt d'Urgence, pourquoi utilise-t-on TOUJOURS un contact Normalement Fermé (NC/NF) ?
+A) Le NF est moins cher à fabriquer.
+B) Pour le principe de la "Sécurité Positive" (Fail-Safe) : si le fil se coupe accidentellement, la machine s'arrêtera d'elle-même.
+C) Pour économiser de l'énergie.
+D) Pour respecter le code couleur rouge.
+Réponse : B - Justification : Avec un contact NO, un fil coupé rendrait l'arrêt d'urgence inopérant sans que l'opérateur ne le sache.
+Q22. Dans la logique de relais, comment fonctionne un temporisateur "On-Delay" (Travail) ?
+A) Il ferme son contact instantanément et l'ouvre après un certain temps.
+B) Ses contacts ne changent d'état qu'APRÈS l'écoulement d'un délai programmé qui suit la mise sous tension de sa bobine.
+C) Il compte les impulsions de courant.
+D) Il s'active à une heure précise de la journée.
+Réponse : B - Justification : Le retard à la montée (On-Delay) est très utilisé pour décaler des démarrages de moteurs ou coordonner des protections.
+Q23. Qu'est-ce que l'Anti-pompage d'un disjoncteur ou d'un contacteur de puissance ?
+A) Une pompe à huile.
+B) Un circuit logique empêchant les cycles rapides et infinis de (Fermeture-Ouverture) si le bouton "Marche" est maintenu enfoncé pendant qu'une protection ordonne l'arrêt.
+C) Un filtre capacitif.
+D) Un relais thermique.
+Réponse : B - Justification : L'anti-pompage sauve la chambre de coupure et la mécanique de la destruction par battement.
+Q24. Quel est l'avantage principal d'un Relais Statique (SSR - Solid State Relay) par rapport à un contacteur électromécanique ?
+A) Il est beaucoup plus bruyant.
+B) Il n'a aucune pièce mécanique mobile (il utilise des Triacs/Thyristors), offrant une commutation ultra-rapide sans usure ni arc électrique.
+C) Il n'a pas besoin d'être refroidi.
+D) Il coupe le circuit de façon visible.
+Réponse : B - Justification : Les SSR sont idéaux pour les commutations très fréquentes (ex: régulation de chauffage) mais nécessitent des dissipateurs thermiques.
+Q25. Pourquoi place-t-on souvent une diode (Diode de roue libre) en parallèle avec la bobine d'un relais DC ?
+A) Pour allumer une LED.
+B) Pour protéger le transistor de commande contre la pointe de surtension inductive (L.di/dt) générée au moment de la coupure de la bobine.
+C) Pour augmenter la force de la bobine.
+D) Pour filtrer le courant alternatif.
+Réponse : B - Justification : Lors de l'ouverture du circuit, l'énergie magnétique de la bobine se décharge violemment. La diode court-circuite cette pointe.
+Q26. Un disjoncteur différentiel (ELCB / RCD 30mA) protège principalement :
+A) Les câbles contre la surchauffe.
+B) Les moteurs contre le blocage du rotor.
+C) Les personnes contre l'électrocution par contact direct ou indirect, en détectant un courant de fuite vers la terre.
+D) Contre les baisses de tension.
+Réponse : C - Justification : Il somme vectoriellement le courant de phase et de neutre. Si la différence dépasse 30mA (seuil létal), il déclenche.
+Q27. Dans un automate programmable (PLC), que fait le "Scan Cycle" (Cycle d'exploration) ?
+A) Il nettoie la mémoire RAM.
+B) Il lit les Entrées, exécute le Programme logique ligne par ligne, puis met à jour les Sorties, en boucle infinie.
+C) Il scanne les virus.
+D) Il mesure la température du processeur.
+Réponse : B - Justification : C'est le principe de base de fonctionnement cyclique et synchrone d'un automate (PLC).
+Q28. Quelle est la différence entre un Contacteur et un Disjoncteur ?
+A) Aucune, c'est le même composant.
+B) Le contacteur est conçu pour effectuer des millions de manœuvres en charge normale, mais n'a pas de pouvoir de coupure pour interrompre un court-circuit, contrairement au disjoncteur.
+C) Le contacteur est manuel, le disjoncteur est automatique.
+D) Le contacteur s'utilise en DC, le disjoncteur en AC.
+Réponse : B - Justification : Un contacteur nécessite toujours la présence de fusibles ou d'un disjoncteur en amont pour la protection contre les courts-circuits.
+Q29. Quel est le rôle d'un Relais Thermique (Overload Relay) couplé à un contacteur de moteur ?
+A) Protéger contre les courts-circuits francs.
+B) Protéger le moteur contre les surcharges faibles mais prolongées, grâce à la déformation d'un bilame chauffé par le courant.
+C) Refroidir le moteur.
+D) Inverser le sens de rotation.
+Réponse : B - Justification : Le relais thermique simule l'image thermique du moteur et coupe le circuit de commande avant que l'isolant du stator ne fonde.
+Q30. Dans un moteur asynchrone triphasé à cage d'écureuil tournant à vide, que constate-t-on ?
+A) Le courant absorbé est nul.
+B) Il absorbe un fort courant réactif pour générer son champ tournant, ce qui rend son facteur de puissance (Cos Phi) très mauvais (proche de 0.2).
+C) Le moteur tourne en sens inverse.
+D) Le rotor chauffe à 200°C.
+Réponse : B - Justification : Un moteur à induction a toujours besoin d'énergie réactive pour sa magnétisation, même sans charge mécanique.
+
+THÈME 4 : SCADA ET TÉLÉCONDUITE (Q31 à Q40)
+Q31. Dans l'architecture d'un système SCADA, que signifie l'acronyme RTU ?
+A) Relais Temporisé Universel.
+B) Remote Terminal Unit (Unité Terminale Distante) : c'est le cerveau local qui collecte les données du poste et les transmet au centre de contrôle.
+C) Réseau de Transmission Ultime.
+D) Routeur Télécom Unifié.
+Réponse : B - Justification : Le RTU fait l'interface entre les capteurs/relais électriques et le réseau de télécommunication.
+Q32. Quel est le rôle du Master Terminal Unit (MTU) ou "Serveur SCADA" au Dispatching ?
+A) Produire l'électricité.
+B) Interroger (Poller) les RTU distants, stocker les données dans ses bases de données et les afficher sur les écrans (IHM) des opérateurs.
+C) Couper physiquement les câbles HT.
+D) Refroidir la salle de contrôle.
+Réponse : B - Justification : Le MTU est le serveur central qui gère l'intelligence de supervision du réseau national.
+Q33. Que signifie une architecture SCADA configurée en "Hot-Standby" (Redondance) ?
+A) Un serveur est chaud, l'autre est froid.
+B) Le serveur primaire traite tout, le serveur secondaire est allumé, synchronise ses bases de données en temps réel et prend automatiquement le relais en cas de panne du primaire.
+C) Les serveurs sont éteints la nuit.
+D) Partage de la charge 50/50.
+Réponse : B - Justification : Cette redondance garantit la haute disponibilité (HA) du système. Le Dispatching ne doit jamais être "aveugle".
+Q34. Sur un écran d'opérateur SCADA, l'acronyme IHM (ou HMI) signifie :
+A) Interface Haute Moyenne.
+B) Interface Homme-Machine (Human-Machine Interface), soit la représentation graphique dynamique du poste électrique.
+C) Indicateur Harmonique Moteur.
+D) Interrupteur Horodateur Magnétique.
+Réponse : B - Justification : L'IHM traduit les bits et registres du RTU en symboles visuels (disjoncteurs rouges/verts, valeurs en kV).
+Q35. Dans un système SCADA classique, qu'est-ce que le processus de "Polling" ?
+A) La réparation des câbles.
+B) L'interrogation séquentielle et cyclique par le serveur central de chaque RTU pour lui demander "As-tu de nouvelles données ?".
+C) L'impression des alarmes.
+D) Le cryptage des mots de passe.
+Réponse : B - Justification : Le Polling (Maître-Esclave) garantit qu'il n'y a pas de collision de données sur les anciennes lignes séries, mais occupe la bande passante.
+Q36. Quel est l'avantage du mode de communication "Report by Exception" (RBE) par rapport au Polling strict ?
+A) Il est plus facile à programmer.
+B) Le RTU envoie spontanément les données au serveur UNIQUEMENT lorsqu'une valeur change (ex: alarme, disjoncteur), ce qui économise massivement la bande passante.
+C) Il éteint le RTU.
+D) Il fonctionne sans électricité.
+Réponse : B - Justification : Le RBE (ou unsolicited response en DNP3) est vital sur les réseaux lents ou cellulaires pour éviter de transmettre des données redondantes.
+Q37. Quel signal standard industriel est le plus couramment utilisé par les transducteurs analogiques pour envoyer une mesure (ex: température, pression) au RTU sur de longues distances ?
+A) 0 - 5 Volts.
+B) Boucle de courant 4 - 20 mA.
+C) 220 Volts AC.
+D) Signal WiFi.
+Réponse : B - Justification : Le signal 4-20mA est immunisé contre les chutes de tension sur les longs câbles. 4mA représente le Zéro (permettant de détecter un fil coupé).
+Q38. Pourquoi la synchronisation temporelle (Time Synchronization) par GPS des RTU et Relais numériques est-elle cruciale ?
+A) Pour afficher l'heure sur les écrans.
+B) Pour assurer un horodatage (Time-stamping) ultra-précis (à la milliseconde) des événements, ce qui permet au Dispatching de recréer la chronologie exacte lors d'un black-out (Sequence of Events).
+C) Pour la sécurité informatique.
+D) Pour allumer les lumières à la bonne heure.
+Réponse : B - Justification : Lors d'un incident majeur (SOE), des centaines de disjoncteurs s'ouvrent. Sans GPS, l'analyse post-mortem est impossible.
+Q39. Quelle est la différence conceptuelle entre un système SCADA et un DCS (Distributed Control System) ?
+A) Le SCADA est logiciel, le DCS est matériel.
+B) Le SCADA supervise des équipements très dispersés géographiquement (lignes, sous-stations), tandis que le DCS contrôle des processus continus localisés dans une seule usine (ex: centrale thermique, raffinerie).
+C) Aucune différence.
+D) Le DCS est utilisé uniquement en Basse Tension.
+Réponse : B - Justification : Le DCS gère des boucles PID complexes locales avec une grande fiabilité, le SCADA gère la télémesure lointaine.
+Q40. Comment une alarme fugitive (qui apparaît et disparaît en 10 millisecondes) est-elle traitée par le RTU pour être sûr que le SCADA la verra ?
+A) Elle est ignorée.
+B) Le RTU l'horodate instantanément et la verrouille dans sa mémoire tampon (Buffer) jusqu'à ce que le Serveur central vienne la lire.
+C) Le RTU sonne très fort.
+D) Elle est effacée.
+Réponse : B - Justification : Le traitement local des événements (SOE Buffer) garantit qu'aucune information vitale n'est perdue entre deux cycles de polling.
+
+THÈME 5 : PROTOCOLES DE COMMUNICATION INDUSTRIELS (Q41 à Q50)
+Q41. Dans la norme IEC 61850 pour l'automatisation des postes, qu'est-ce qu'un message GOOSE ?
+A) Un antivirus pour les relais.
+B) Generic Object Oriented Substation Event : un message Ethernet multicast ultra-rapide utilisé pour remplacer le câblage physique de cuivre entre les relais (ex: ordres de déclenchement, 50BF).
+C) Une alarme incendie logicielle.
+D) Un système d'exploitation Windows.
+Réponse : B - Justification : L'IEC 61850 remplace le cuivre par de la fibre optique. Le GOOSE assure la transmission d'ordres critiques en moins de 4 millisecondes.
+Q42. Toujours dans la norme IEC 61850, quelle est la différence entre le "Station Bus" et le "Process Bus" ?
+A) Le Station bus transporte le personnel, le Process bus transporte l'huile.
+B) Le Station Bus relie les relais au SCADA (haut niveau), le Process Bus numérise les signaux analogiques (TC/TT) directement dans la cour du poste via des "Merging Units" pour les envoyer aux relais en fibre optique.
+C) Il n'y a pas de différence.
+D) Le Process Bus utilise du WiFi.
+Réponse : B - Justification : Le Process Bus (IEC 61850-9-2) élimine les fils de cuivre transportant les 5A et 110V depuis la cour HT.
+Q43. Le protocole de téléconduite IEC 60870-5-104 se différencie de l'IEC 60870-5-101 principalement par :
+A) Le 104 est réservé à l'hydraulique.
+B) Le 101 utilise des liaisons séries (RS-232/485) lentes, tandis que le 104 encapsule les données pour utiliser les réseaux informatiques TCP/IP (Ethernet, WAN).
+C) Le 104 est purement analogique.
+D) Le 101 est open-source, pas le 104.
+Réponse : B - Justification : L'évolution vers le "104" a permis de tirer parti des réseaux IP standards (Fibre, Routeurs Cisco) pour la téléconduite.
+Q44. Le protocole DNP3 (Distributed Network Protocol) possède une architecture robuste de couche liaison. Quel est son avantage face au vieux Modbus RTU ?
+A) Il est plus facile à pirater.
+B) Il supporte nativement l'horodatage des événements à la source, la classification des données par "Classes" (1, 2, 3), et l'envoi spontané (Report by Exception).
+C) Il ne transmet que des images.
+D) Il utilise moins de fils de cuivre.
+Réponse : B - Justification : DNP3 a été conçu spécifiquement pour la fiabilité du réseau électrique, gérant parfaitement les micro-coupures de communication.
+Q45. En Modbus, que signifie l'erreur "Exception Code" ?
+A) Le câble est coupé.
+B) C'est une réponse de l'Esclave (Slave) pour dire au Maître qu'il a bien reçu la requête, mais qu'il ne peut pas l'exécuter (ex: registre inexistant ou valeur hors limite).
+C) Le serveur a explosé.
+D) Une perte de tension.
+Réponse : B - Justification : Le code d'exception permet un diagnostic logiciel précis (Code 01 = Illegal function, Code 02 = Illegal data address).
+Q46. Pourquoi le protocole Modbus TCP n'est-il pas recommandé pour les commandes critiques sur un réseau non sécurisé ?
+A) Il consomme trop d'électricité.
+B) Il transmet toutes les données en "texte clair" (Clear Text) sans aucune authentification ni chiffrement, le rendant vulnérable aux attaques de l'homme du milieu (MitM) et aux injections de fausses commandes.
+C) Il n'est pas reconnu par Microsoft.
+D) Il est payant.
+Réponse : B - Justification : L'absence de cybersécurité native (Security by design) dans les vieux protocoles impose l'usage de VPN et de pare-feux industriels.
+Q47. Le grand succès mondial de l'IEC 61850 réside dans son concept "d'Interopérabilité". Cela signifie :
+A) Que le relais peut couper l'électricité.
+B) Que des IED (Relais) de constructeurs concurrents (ex: Siemens, ABB, GE, Schneider) peuvent communiquer, s'échanger des GOOSE et être configurés sur le même réseau du poste sans utiliser de passerelles (Gateways) complexes.
+C) Qu'il fonctionne sur téléphone.
+D) Qu'il traduit automatiquement l'anglais.
+Réponse : B - Justification : Avant 61850, chaque constructeur verrouillait le client avec son protocole propriétaire (Vendor lock-in).
+Q48. Pour garantir qu'aucun paquet GOOSE n'est perdu en cas de rupture d'un câble Ethernet ou d'un Switch, on utilise les protocoles PRP ou HSR. Quel est leur principe ?
+A) Ils envoient les données par satellite.
+B) Ce sont des protocoles de redondance de réseau sans temps de récupération (Zero recovery time) : la trame est dupliquée et envoyée simultanément sur deux chemins physiques différents.
+C) Ils augmentent la vitesse du câble.
+D) Ils utilisent des batteries.
+Réponse : B - Justification : Contrairement au STP (Spanning Tree) qui met des secondes à recalculer la route, PRP/HSR assurent une communication ininterrompue.
+Q49. Sur les lignes THT, la technologie CPL (Courants Porteurs en Ligne / PLC) permet :
+A) De chauffer le câble en hiver.
+B) D'utiliser la ligne électrique haute tension elle-même comme support pour transporter des signaux de télécommunication haute fréquence (Voix, Téléprotection) entre les postes.
+C) De transporter la basse tension 220V.
+D) D'allumer l'éclairage public.
+Réponse : B - Justification : Les signaux RF sont couplés à la ligne via des condensateurs de couplage et bloqués au niveau du poste par les bouchons de ligne.
+Q50. Le câble OPGW (Optical Ground Wire), posé au sommet des pylônes, a deux fonctions principales :
+A) Protéger contre la pluie et le vent.
+B) Agir comme fil de garde (mise à la terre) pour protéger les phases contre la foudre, ET héberger des fibres optiques au cœur pour des communications télécom à très haut débit.
+C) Mesurer le vent et le soleil.
+D) Faire un pont radio.
+Réponse : B - Justification : C'est le support de télécommunication le plus fiable pour les réseaux de transport modernes (immunisé contre les parasites).
+
+THÈME 6 : RÉSEAUX INFORMATIQUES (CCNA) ET TÉLÉCOM (Q51 à Q60)
+Q51. Quelle est la différence fondamentale de fonctionnement entre un Switch (Commutateur) et un Hub (Concentrateur) ?
+A) Le Hub est plus cher.
+B) Le Switch transmet la trame uniquement au port du destinataire grâce à sa table d'adresses MAC (évitant les collisions), tandis que le Hub diffuse le signal aveuglément à tous ses ports (Broadcast massif).
+C) Le Switch fonctionne en Wi-Fi.
+D) Le Hub bloque les virus.
+Réponse : B - Justification : Le Hub opère au niveau de la couche physique (Layer 1), le Switch au niveau de la couche liaison de données (Layer 2).
+Q52. Dans un réseau local (LAN) de sous-station, quel est l'intérêt de configurer des VLANs (Virtual LAN) ?
+A) Améliorer la qualité de la vidéo uniquement.
+B) Segmenter logiquement le réseau physique (ex: VLAN SCADA, VLAN Téléphonie IP, VLAN Vidéo) pour isoler les tempêtes de broadcast, réduire les collisions et améliorer la cybersécurité.
+C) Changer les adresses MAC.
+D) Transformer le switch en routeur BGP.
+Réponse : B - Justification : Le VLAN isole les trafics critiques (GOOSE, SCADA) des trafics perturbateurs (Caméras IP).
+Q53. À quelle couche du modèle OSI opère un Routeur (Router) et quelle est sa fonction principale ?
+A) Couche 1 (Physique) - Amplifie le signal.
+B) Couche 3 (Réseau) - Il interconnecte des réseaux différents (LAN/WAN) en acheminant les paquets de données en fonction de leurs adresses IP de destination.
+C) Couche 7 (Application) - Il héberge des sites web.
+D) Couche 2 (Liaison) - Il filtre les MAC.
+Réponse : B - Justification : Le Routeur lit l'en-tête IP et décide du meilleur chemin pour router le paquet hors du réseau local.
+Q54. L'outil de diagnostic réseau "Ping" utilise quel protocole pour tester la joignabilité d'un équipement (ex: un RTU) ?
+A) Le protocole FTP.
+B) Le protocole ICMP (Internet Control Message Protocol), en envoyant des requêtes Echo Request et en attendant des Echo Reply.
+C) Le protocole HTTP.
+D) Le protocole SMTP.
+Réponse : B - Justification : Le Ping vérifie la connectivité de bout en bout au niveau de la couche 3.
+Q55. Quelle est la différence entre une adresse MAC et une adresse IP ?
+A) L'adresse MAC est pour Windows, l'IP pour Linux.
+B) L'adresse MAC (48 bits) est l'adresse physique gravée en usine dans la carte réseau (immuable), l'adresse IP (32 bits en IPv4) est une adresse logique routable attribuée par l'administrateur.
+C) L'adresse MAC change tous les jours.
+D) Ce sont deux noms pour la même chose.
+Réponse : B - Justification : La MAC gère la livraison locale (Switch), l'IP gère le routage global (Internet).
+Q56. À quoi sert le "Masque de Sous-réseau" (Subnet Mask) dans la configuration IP d'un équipement ?
+A) À masquer l'ordinateur aux hackers.
+B) À permettre à l'équipement de déterminer mathématiquement (via un ET logique) quelle partie de l'adresse IP correspond au "Réseau" et quelle partie correspond à "l'Hôte".
+C) À compresser les données.
+D) À filtrer les e-mails.
+Réponse : B - Justification : Si le masque est 255.255.255.0 (/24), les 3 premiers octets identifient le réseau, le dernier identifie la machine.
+Q57. Dans la fibre optique, pourquoi utilise-t-on la fibre "Monomode" (Single-mode) sur les longues distances (lignes THT) plutôt que la "Multimode" ?
+A) Elle est plus colorée.
+B) Le cœur de la fibre monomode est très fin (9 µm), permettant à un seul mode lumineux (Laser) de se propager en ligne droite, ce qui élimine la dispersion modale et permet des portées de > 100 km sans répéteur.
+C) Elle conduit l'électricité.
+D) Elle est plus facile à couper.
+Réponse : B - Justification : La fibre multimode (cœur large) provoque un étalement du signal (rebonds internes), limitant sa portée à moins de 2 km.
+Q58. Quel connecteur est standard pour terminer un câble réseau en cuivre à paires torsadées (UTP/STP) ?
+A) Connecteur BNC.
+B) Connecteur RJ-45 (8P8C).
+C) Connecteur USB.
+D) Connecteur SC/LC.
+Réponse : B - Justification : Le RJ-45 est le standard mondial pour l'Ethernet cuivre.
+Q59. Dans le backbone de télécommunications SDH/PDH d'une compagnie d'électricité, que fait le Multiplexeur (MUX) ?
+A) Il augmente le volume sonore des appels.
+B) Il combine (entrelace) plusieurs signaux de données à faible débit (Voix, série, Ethernet) dans un seul flux à très haut débit (STM-1/4) transmis sur une paire de fibres optiques.
+C) Il coupe le courant.
+D) Il imprime les alarmes.
+Réponse : B - Justification : Le multiplexage temporel (TDM) optimise l'utilisation de l'infrastructure optique inter-postes.
+Q60. Le protocole STP (Spanning Tree Protocol) activé sur les Switches industriels sert à :
+A) Planter des arbres.
+B) Détecter les boucles physiques dans un réseau redondant et bloquer logiquement certains ports pour éviter une "tempête de broadcast" (Broadcast storm) mortelle pour le réseau.
+C) Accélérer les téléchargements.
+D) Changer la tension d'alimentation.
+Réponse : B - Justification : Si on relie deux switches par deux câbles en même temps, le réseau s'effondre en boucle infinie sans le STP.
+
+THÈME 7 : ESSAIS DES RELAIS ET COMMISSIONING (Q61 à Q70)
+Q61. Lors du commissioning d'un relais de protection numérique, quel est l'outil de base de l'ingénieur d'essais (ex: Valise Omicron CMC 356, Doble) ?
+A) Un multimètre Fluke standard.
+B) Un testeur d'injection secondaire informatisé, capable de générer simultanément des signaux analogiques de courants (A) et de tensions (V) avec des angles précis, et d'enregistrer les temps de déclenchement (Trip).
+C) Un mégohmmètre de 5000V.
+D) Une pince ampèremétrique.
+Réponse : B - Justification : La valise d'injection secondaire simule exactement les conditions de court-circuit réseau aux bornes du relais.
+Q62. Quelle est la différence majeure entre l'injection Primaire et l'injection Secondaire ?
+A) L'injection primaire est faite le matin, la secondaire l'après-midi.
+B) L'injection secondaire teste uniquement le relais. L'injection primaire injecte un courant fort (centaines d'Ampères) sur les barres HT pour valider toute la chaîne : Rapport TC, câblage, relais et disjoncteur (End-to-End).
+C) La primaire utilise du gaz SF6.
+D) La secondaire est plus dangereuse.
+Réponse : B - Justification : L'injection primaire est le test final certifiant qu'il n'y a aucune inversion de filerie sur le terrain.
+Q63. Lors du test d'un relais directionnel (67), pourquoi l'ingénieur d'essais fait-il varier l'angle (MTA - Maximum Torque Angle) entre la tension et le courant injectés ?
+A) Pour tester l'affichage de l'écran du relais.
+B) Pour s'assurer que le relais ferme son contact de "Trip" dans la zone de défaut "Avant" (Forward) et le bloque dans la zone "Arrière" (Reverse) selon sa caractéristique polaire.
+C) Pour régler l'horloge.
+D) Pour convertir le courant continu.
+Réponse : B - Justification : L'angle phaseur est la seule façon pour le relais de savoir si le défaut est devant ou derrière le poste.
+Q64. Pour tester la stabilité d'une protection différentielle de ligne (87L) via la valise d'essai, on simule un défaut "externe" en injectant :
+A) Un courant identique entrant par le pôle local et sortant par le pôle distant.
+B) Une tension nulle.
+C) Un courant asymétrique de 50 kA.
+D) De l'eau dans le relais.
+Réponse : A - Justification : I_in = I_out. Le courant différentiel calculé (I_in - I_out) est zéro. Le relais ne doit pas déclencher (Stabilité).
+Q65. Lors du test de la caractéristique à retenue (Biased) d'une différentielle de transfo (87T), pourquoi injecte-t-on un fort "Through Current" (Courant traversant) avec un léger courant différentiel ?
+A) Pour chauffer les fils.
+B) Pour vérifier la courbe de "Pente" (Slope) : le relais doit être moins sensible (demander un plus gros Idiff) lorsque le courant traversant est énorme, afin de pallier aux erreurs de saturation des TC.
+C) Pour tester l'alarme sonore.
+D) Pour bloquer l'Inrush.
+Réponse : B - Justification : La courbe de "Bias" stabilise le relais lors des puissants courts-circuits externes.
+Q66. Comment teste-t-on concrètement le circuit 50BF (Breaker Failure) lors d'un essai réel ?
+A) On éteint l'alimentation DC du poste.
+B) On simule un défaut sur la ligne avec la valise, ET ON SIMULE par un pontage (shunt) que le contact auxiliaire du disjoncteur (52a) RESTE FERMÉ. Après la temporisation, l'ordre d'ouverture Barre doit sortir.
+C) On frappe le disjoncteur.
+D) On enlève le gaz SF6.
+Réponse : B - Justification : C'est le scénario exact du disjoncteur coincé, nécessitant le nettoyage de la barre (Busbar Trip).
+Q67. L'essai "Shot Test" ou test des "Zones Z1, Z2, Z3" sur le plan R-X (Impédance) est typique de quel relais de protection ?
+A) Relais Buchholz.
+B) Relais de Distance (21).
+C) Relais Thermique.
+D) Relais de Synchronisme.
+Réponse : B - Justification : L'ingénieur injecte des points d'impédance dans le plan complexe (Résistance-Réactance) pour tracer le diagramme Mho ou Quadrilatère de la ligne.
+Q68. Avant de mettre en parallèle pour la première fois deux baies ou transfos (Mise en anneau), le test LE PLUS CRITIQUE à réaliser par l'équipe d'essais est :
+A) L'analyse de l'huile.
+B) Le test de Phasing (Concordance de phases) au niveau des TT, prouvant que la Phase A correspond physiquement à la Phase A en face (Tension et Angle identiques).
+C) Le lavage des isolateurs.
+D) Le test du klaxon.
+Réponse : B - Justification : Si un croisement de phase (A vers B) a été fait au montage, la fermeture du disjoncteur causera un court-circuit franc biphasé.
+Q69. Dans un environnement IEC 61850 numérique, quel outil logiciel utilise l'ingénieur d'essais pour prouver qu'un ordre de déclenchement (Trip GOOSE) a bien été émis sur le réseau LAN ?
+A) Microsoft Word.
+B) Un Analyseur de réseau (Sniffer) comme Wireshark ou IEDScout, connecté au Switch Ethernet pour capturer et décoder la trame Multicast contenant l'état booléen du Trip.
+C) Un multimètre Fluke.
+D) Un logiciel de dessin.
+Réponse : B - Justification : Il n'y a plus de fil de cuivre à mesurer (tension 110V). Tout est informatique (paquets Ethernet).
+Q70. Pourquoi le test d'injection primaire est-il limité en durée (quelques secondes) lors des tests avec fort courant (ex: 2000 A) ?
+A) Car l'appareil de test consomme trop d'essence.
+B) Parce que le câble d'injection, les connexions temporaires, et l'équipement primaire vont surchauffer excessivement par effet Joule (P = R.I?) et risquent de fondre.
+C) Parce que c'est ennuyeux.
+D) À cause du SCADA.
+Réponse : B - Justification : L'équipement de test et les câbles volants n'ont pas la section thermique des barres THT réelles.
+
+THÈME 8 : ESSAIS DES CÂBLES ET DIAGNOSTICS (Q71 à Q80)
+Q71. Lors d'un test d'isolement au Megger (5000V DC) sur un transformateur, l'Index de Polarisation (PI = R10min / R1min) est de 1.05. Quelle est la conclusion ?
+A) L'isolant est parfait et prêt au service.
+B) L'isolation est en danger. Le profil plat (pas d'absorption diélectrique) indique une forte humidité ou contamination de l'isolant papier/huile.
+C) Le test a été fait à l'envers.
+D) Le transformateur est trop froid.
+Réponse : B - Justification : Un bon isolant voit sa résistance grimper avec le temps (PI > 1.5). Un PI de 1 signifie un courant de fuite fort et constant (eau).
+Q72. Pourquoi les normes mondiales imposent-elles de tester les câbles souterrains isolés au synthétique (XLPE) avec une tension VLF (AC à 0.1 Hz) et NON PLUS avec un testeur Hipot DC (Courant Continu) ?
+A) Le test DC est illégal.
+B) Le test sous tension continue (DC) injecte et piège des charges d'espace dans le plastique XLPE, ce qui stresse l'isolant et provoque son claquage (Water Treeing) peu après la remise sous tension AC.
+C) Le VLF donne de la lumière.
+D) Le DC ne produit pas assez de tension.
+Réponse : B - Justification : Le test Hipot DC dégrade sévèrement l'espérance de vie des câbles polymères sains.
+Q73. À quoi sert un Réflectomètre Temporel (TDR - Échomètre) dans la recherche de défaut de câble ?
+A) À brûler le défaut.
+B) À envoyer une impulsion électrique basse tension dans l'âme du câble, analyser l'écho renvoyé par le court-circuit, et calculer la DISTANCE du défaut (pré-localisation en mètres).
+C) À écouter le bruit de la fuite.
+D) À mesurer l'humidité de la terre.
+Réponse : B - Justification : En connaissant la vitesse de propagation de l'onde (V/2), le TDR affiche la distance (ex: défaut à 845 m).
+Q74. Quel équipement est utilisé pour la "Localisation précise" (Pinpointing) du défaut avant de creuser la tranchée ?
+A) Un mégohmmètre.
+B) Un Générateur d'Ondes de Choc (Thumper / Éclateur) qui décharge des condensateurs haute tension, créant une étincelle bruyante au point de défaut sous terre, repérable en surface par un opérateur équipé d'un micro-géophone.
+C) Un thermomètre.
+D) Une boussole.
+Réponse : B - Justification : La méthode acoustique et magnétique permet de faire la croix sur le sol au centimètre près.
+Q75. Si le défaut du câble a une résistance trop élevée (High Resistance Fault), le TDR ne voit pas d'écho net. Que fait l'opérateur ?
+A) Il abandonne la recherche.
+B) Il utilise la fonction "Burn-down" (Brûlage) pour carboniser l'isolant au point de défaut avec un courant moyen tension, transformant le défaut haute-résistance en court-circuit franc lisible.
+C) Il met de l'eau dans le câble.
+D) Il change de TDR.
+Réponse : B - Justification : Le brûlage crée un pont de carbone très conducteur, idéal pour la réflexion de l'onde TDR.
+Q76. Avant de mettre un câble sous tension, on réalise souvent un essai diélectrique de sa Gaine Extérieure (Oversheath Test, ex: 10kV DC). Pourquoi ?
+A) Pour tester la couleur du plastique.
+B) Pour s'assurer que la gaine extérieure n'a pas été déchirée contre des pierres lors du tirage dans la tranchée, évitant ainsi la future pénétration d'eau et corrosion de l'écran en cuivre.
+C) Pour réchauffer le câble.
+D) Pour augmenter la capacité.
+Réponse : B - Justification : Un trou dans la gaine laisse entrer l'humidité qui corrodera l'écran, menant au claquage à moyen terme.
+Q77. Lors du test d'un très long câble HT (ex: 30 km) à la fréquence du réseau (50 Hz), quel est le problème matériel majeur ?
+A) Le câble devient trop long.
+B) Le courant capacitif de charge (I = U.C.?) est gigantesque. Le transformateur d'essai 50 Hz devrait avoir une taille et une puissance apparente (MVA) irréalisables pour un équipement mobile.
+C) Le câble se casse.
+D) La foudre tombe sur le testeur.
+Réponse : B - Justification : C'est pour cela qu'on utilise le VLF (0.1 Hz). En divisant la fréquence par 500, on divise la puissance requise du testeur par 500.
+Q78. Le Micro-ohmmètre (testeur de résistance de contact injectant ex: 100A DC) est utilisé sur un disjoncteur HT fermé pour :
+A) Vérifier la quantité de gaz.
+B) Mesurer la chute de tension (loi d'Ohm) aux bornes des contacts principaux et calculer leur résistance en micro-ohms. Une valeur trop haute indique une usure ou oxydation (risque d'incendie).
+C) Tester le temps d'ouverture.
+D) Mesurer le courant alternatif.
+Réponse : B - Justification : Un contact de 1000 µΩ (au lieu de 50) traversé par 2000A dissipera 4000 Watts de chaleur, détruisant la cuve.
+Q79. L'essai SFRA (Sweep Frequency Response Analysis) sur un transformateur de puissance est le seul moyen électrique permettant de diagnostiquer :
+A) Le niveau d'huile exact.
+B) Les déformations mécaniques, déplacements ou affaissements des enroulements et du noyau magnétique, survenus suite à un court-circuit très violent ou un choc lors du transport.
+C) Le taux de gaz dissous.
+D) L'oxydation de la cuve.
+Réponse : B - Justification : Le SFRA trace l'empreinte RLC de la bobine. Une spire qui bouge physiquement de quelques millimètres change la capacité, ce qui décale la courbe de résonance.
+Q80. Lors du test TTR (Turn Ratio Test) d'un transformateur, si le rapport de tension mesuré sur la phase B présente un écart de 5% par rapport à la plaque signalétique, on suspecte fortement :
+A) Que le câble du testeur est mal branché.
+B) Un court-circuit entre spires (Short-circuited turns) sur le bobinage de la phase B. Le transformateur est défectueux.
+C) Une baisse de tension du réseau.
+D) Une huile trop froide.
+Réponse : B - Justification : La destruction de l'isolant papier entre deux spires d'une même bobine modifie le nombre de spires effectif (N1), faussant le rapport de tension.
+
+THÈME 9 : CYBERSÉCURITÉ DES SYSTÈMES INDUSTRIELS (OT) (Q81 à Q90)
+Q81. Dans les réseaux d'entreprise (IT - Informatique), la priorité est la "Confidentialité". Dans les réseaux industriels SCADA (OT - Opérationnel), la priorité absolue de la cybersécurité est :
+A) Le chiffrement des disques durs.
+B) La "Disponibilité" (Availability). Le système de contrôle et la télémétrie ne doivent jamais s'arrêter, sous peine de blackout du réseau électrique ou d'incidents physiques.
+C) L'esthétique de l'interface.
+D) La vitesse d'impression.
+Réponse : B - Justification : Le triangle CIA (Confidentialité, Intégrité, Disponibilité) est inversé en OT : Disponibilité > Intégrité > Confidentialité.
+Q82. Quel équipement réseau est indispensable à l'interconnexion entre le réseau LAN de la sous-station et le réseau étendu WAN (ou Internet) pour filtrer les attaques ?
+A) Un hub USB.
+B) Un Pare-feu Industriel (Firewall), configuré avec des règles strictes (ACL) n'autorisant que les ports et protocoles SCADA spécifiques (ex: Port TCP 2404 pour l'IEC 104) vers les adresses IP du Dispatching.
+C) Un onduleur.
+D) Un relais 86.
+Réponse : B - Justification : Le Firewall empêche tout trafic indésirable (ex: scan de ports, vers informatiques) de pénétrer le LAN critique du poste.
+Q83. Quelle est la vulnérabilité intrinsèque des vieux protocoles de téléconduite comme Modbus TCP, DNP3 classique ou Telnet ?
+A) Ils utilisent la technologie WiFi.
+B) Ils ne supportent aucune authentification forte et envoient les données "en clair" (Clear Text). Un attaquant connecté au réseau LAN peut "sniffer" (lire) les trames et injecter de fausses commandes d'ouverture de disjoncteurs.
+C) Ils sont incompatibles avec Windows.
+D) Ils utilisent trop de courant.
+Réponse : B - Justification : Sans chiffrement (Encryption), l'attaque de l'Homme du Milieu (MitM) ou le Replay Attack sont techniquement simples.
+Q84. Pour sécuriser la communication d'un poste isolé relié au Dispatching via un réseau public (Internet ou cellulaire 4G/LTE), on doit impérativement configurer :
+A) Un réseau social.
+B) Un tunnel VPN (Virtual Private Network, ex: IPsec) qui encapsule, chiffre, et authentifie toutes les communications SCADA de bout en bout.
+C) Un serveur FTP.
+D) Un câble série RS-232.
+Réponse : B - Justification : Le VPN crée un "tuyau" privé mathématiquement inviolable au milieu du réseau public non sécurisé.
+Q85. Au niveau du Switch Ethernet du poste, qu'est-ce que le concept de "Port Security" (Sécurité des ports) ?
+A) Mettre un cadenas sur la porte de l'armoire.
+B) Configurer le switch pour qu'il n'accepte la connexion que de l'adresse MAC (physique) de l'automate autorisé. Si un PC pirate est branché sur le port, le switch bloque la communication instantanément (Shutdown).
+C) Désactiver le WiFi.
+D) Allumer une LED rouge.
+Réponse : B - Justification : C'est la protection de base contre le branchement de PC portables non autorisés (prestataires, malveillants) sur l'infrastructure critique.
+Q86. Une attaque informatique de type "Déni de Service" (DoS / DDoS) ciblant un RTU SCADA a pour but de :
+A) Voler les mots de passe.
+B) Inonder le RTU ou le relais de millions de requêtes réseau inutiles pour saturer son processeur et sa carte réseau, le rendant incapable de communiquer avec le Dispatching lors d'un vrai défaut électrique.
+C) Modifier le code source du RTU.
+D) Éteindre l'onduleur.
+Réponse : B - Justification : L'attaque vise la "Disponibilité". Un équipement DoS'é est sourd et muet.
+Q87. En architecture de sécurité industrielle, que signifie le concept de "Air-Gap" (Séparation physique) ?
+A) Mettre les câbles en hauteur.
+B) S'assurer qu'il n'y a aucune liaison physique (ni câble, ni routeur, ni WiFi) entre le réseau administratif (PC de bureau, Internet, Mails) et le réseau industriel OT (SCADA, Relais).
+C) Souffler de l'air dans les armoires.
+D) Refroidir les switches.
+Réponse : B - Justification : Bien que souvent contourné aujourd'hui par l'hyperconnectivité, l'Air-Gap est la protection absolue contre la migration de Ransomware (ex: Stuxnet).
+Q88. Quelle est la négligence humaine (Faille de sécurité) la plus fréquente et la plus exploitée sur les équipements industriels (RTU, Relais numériques, Caméras IP) ?
+A) L'utilisation de câbles trop courts.
+B) Le maintien des "Mots de passe par défaut" du constructeur (ex: admin/admin, ou root/1234) lors de la mise en service, permettant l'accès immédiat à toute personne téléchargeant le manuel sur Internet.
+C) Le nettoyage à l'eau.
+D) Le retrait du bouton d'allumage.
+Réponse : B - Justification : La "Hardening" (Durcissement) d'un système impose le changement immédiat de tous les mots de passe usine et la désactivation des services inutiles (ex: serveur Web HTTP du relais).
+Q89. Qu'est-ce qu'une attaque "Man-in-the-Middle" (Homme du milieu) dans un système SCADA ?
+A) Un espion dans la salle de contrôle.
+B) L'attaquant intercepte secrètement le trafic réseau (LAN) entre le RTU et le Dispatching. Il fait croire au Dispatching que tout va bien (fausses mesures) pendant qu'il envoie secrètement des ordres destructeurs au RTU.
+C) Un virus qui efface l'écran.
+D) Un câble coupé au milieu.
+Réponse : B - Justification : C'est le principe de l'attaque Stuxnet. L'utilisation de protocoles sécurisés (TLS/Certificats/VPN) empêche cette manipulation.
+Q90. Quel principe de gestion des utilisateurs est défini par l'acronyme RBAC (Role-Based Access Control) sur les relais et SCADA modernes ?
+A) Tous les ingénieurs ont le mot de passe "SuperAdmin".
+B) L'accès est basé sur le "rôle". Un Opérateur ne peut que visualiser et acquitter les alarmes. Seul l'Ingénieur de Protection authentifié a le droit de modifier les paramètres de déclenchement du relais.
+C) Les accès sont libres pour aller plus vite.
+D) L'accès dépend du code barre du badge.
+Réponse : B - Justification : Le "Moindre Privilège" garantit qu'une erreur de manipulation ou un vol de mot de passe opérateur ne compromettra pas le paramétrage vital du poste.
+
+THÈME 10 : ÉQUIPEMENTS AUXILIAIRES ET PROTECTIONS MÉCANIQUES (Q91 à Q100)
+Q91. Le système UPS (Uninterruptible Power Supply / Onduleur) d'un poste HT sert principalement à :
+A) Nettoyer l'huile du transformateur.
+B) Fournir un courant alternatif (AC) 220V propre et continu aux serveurs informatiques du SCADA et du Télécom à partir de la tension continue des batteries du poste.
+C) Élever la tension pour les disjoncteurs.
+D) Climatiser la salle.
+Réponse : B - Justification : L'informatique a besoin de 220V AC pur. L'UPS ondule le 110V DC des batteries pour alimenter ces équipements sensibles, même en cas de coupure réseau.
+Q92. Quel est le niveau de tension continu (VCC) standard et vital pour les batteries de contrôle-commande dans les grands postes (220/400kV) ?
+A) 12 Volts (comme une voiture).
+B) 110 Volts DC ou 220 Volts DC.
+C) 380 Volts AC.
+D) 5 Volts USB.
+Réponse : B - Justification : Les lourdes bobines de déclenchement des disjoncteurs HT et les dizaines de relais nécessitent une forte puissance, garantie par ces parcs batteries imposants.
+Q93. Que dégagent les batteries Plomb-Acide lors de leur phase de charge (égalisation), rendant obligatoire une ventilation forcée du local batteries ?
+A) Du gaz carbonique (CO2).
+B) De l'oxygène pur.
+C) Du gaz Hydrogène (H2), qui est hautement explosif s'il stagne au plafond du local et entre en contact avec la moindre étincelle (lumière, contacteur).
+D) De la vapeur d'eau inoffensive.
+Réponse : C - Justification : L'hydrogène, gaz extrêmement léger, se concentre en hauteur. L'aération en point haut est une exigence absolue de sécurité.
+Q94. L'ingénieur des essais mesure la "Prise de Terre" du poste à l'aide de la méthode "Chute de Potentiel" (Fall of Potential / 62% rule). Où doit-il implanter le piquet d'injection de courant lointain ?
+A) Juste à côté de la porte du poste (2 mètres).
+B) Sur le neutre du transformateur.
+C) À une distance très éloignée (souvent >100 mètres), pour s'assurer que la "zone d'influence" de la grille de terre du poste ne chevauche pas celle du piquet de mesure.
+D) Dans le local batterie.
+Réponse : C - Justification : Une distance insuffisante fausse la courbe de mesure, empêchant de trouver le palier plat indiquant la véritable résistance (en Ohms) du maillage.
+Q95. Qu'est-ce que la "Tension de Pas" (Step Voltage) évaluée lors des calculs de mise à la terre d'un poste ?
+A) La tension au sommet des isolateurs.
+B) La différence de potentiel dangereuse qui se crée entre les DEUX PIEDS d'un travailleur (séparés d'un pas, ~1 mètre) marchant sur le sol du poste pendant qu'un courant de court-circuit s'y écoule.
+C) La tension des câbles téléphoniques.
+D) La tension du relais Buchholz.
+Réponse : B - Justification : Si le maillage de terre est mauvais ou l'intensité du défaut trop forte, le gradient de tension de surface peut faire passer un courant mortel dans les jambes de l'opérateur.
+Q96. L'analyse des gaz dissous (DGA) en laboratoire révèle la présence exclusive d'Éthylène (C2H4) dans l'huile d'un transformateur. Diagnostic ?
+A) Arc électrique violent (Éclatement).
+B) C'est l'odeur naturelle de l'huile.
+C) Un défaut thermique majeur (Surchauffe à haute température > 300°C d'une connexion ou de l'huile), sans présence d'arc électrique.
+D) L'oxydation du cuivre.
+Réponse : C - Justification : L'éthylène trace la chaleur. Si c'était un arc, il y aurait de l'Acétylène (C2H2).
+Q97. Pourquoi la redondance absolue de la climatisation (HVAC) est-elle critique dans la "Salle des Relais" (Contrôle-Commande) d'une sous-station moderne ?
+A) Pour que le gardien n'ait pas chaud l'été.
+B) Pour empêcher les rongeurs d'entrer.
+C) Les relais numériques (microprocesseurs) et les serveurs dissipent beaucoup de chaleur. Au-delà de 40°C-45°C, ils plantent, se détruisent et rendent le poste "aveugle" et paralysé.
+D) Pour maintenir l'air sec pour les ouvriers.
+Réponse : C - Justification : Le composant électronique est le point faible d'un poste HT face à l'emballement thermique d'un local fermé.
+Q98. En cas d'incendie dans la salle SCADA/Télécom, quel système d'extinction fixe est préconisé ?
+A) Des gicleurs d'eau (Sprinklers).
+B) Un système de noyage par gaz pur (CO2, Inergen ou FM-200) car il abaisse l'oxygène et éteint le feu en quelques secondes sans laisser de résidu qui détruirait les composants électroniques.
+C) De la mousse expansée.
+D) De la poudre extinctrice ABC massive.
+Réponse : B - Justification : L'eau ou la poudre causeraient des courts-circuits irréversibles et détruiraient l'investissement informatique. Le gaz étouffe proprement le feu.
+Q99. Lors de l'essai de routine du groupe électrogène diesel (GE), pourquoi est-il formellement déconseillé de le laisser tourner "à vide" (sans charge électrique) pendant longtemps ?
+A) Il va tourner à l'envers.
+B) Cela provoque le "glaçage des cylindres" (Wet Stacking). Sans charge, le moteur ne chauffe pas assez, l'huile et le gasoil imbrûlé encrassent l'échappement et détruisent le moteur.
+C) Le réservoir va exploser.
+D) Le bruit est plus fort à vide.
+Réponse : B - Justification : Un diesel industriel est conçu pour forcer. L'essai mensuel doit idéalement se faire sur charge fictive ou basculement de charge réelle.
+Q100. Lors de l'inspection visuelle d'un transformateur de puissance, l'opérateur observe que les granulés du "Reniflard" (Silicagel) sont tous roses. Quelle est la signification HSE/Maintenance ?
+A) Les granulés sont neufs et de la bonne couleur.
+B) L'huile du transformateur est trop chaude.
+C) Le silicagel est totalement saturé en eau et ne protège plus l'air entrant. Il faut le remplacer/régénérer d'urgence pour empêcher l'humidité atmosphérique de dégrader l'isolant papier du transformateur.
+D) Le relais Buchholz est en alarme.
+Réponse : C - Justification : Le silicagel sec est typiquement bleu ou orange. Le virage au rose (ou incolore) est l'indicateur chimique de saturation d'humidité.
+Fin du QCM d'Évaluation Spécialité Contrôle Électrique.
+`;
+
+        // Initialisation de la base par défaut
+        const defaultQuestions = parseQCMText(rawQCMData);
+
+        function App() {
+          const [questions, setQuestions] = useState(defaultQuestions);
+          const [screen, setScreen] = useState('home'); // 'home', 'quiz', 'result'
+          const [currentIndex, setCurrentIndex] = useState(0);
+          const [selectedOption, setSelectedOption] = useState(null);
+          const [isValidated, setIsValidated] = useState(false);
+          const [score, setScore] = useState(0);
+          const [toastMessage, setToastMessage] = useState('');
+          const [isDragging, setIsDragging] = useState(false);
+          
+          const fileInputRef = useRef(null);
+
+          // Charger les questions sauvegardées au démarrage si elles existent
+          useEffect(() => {
+            const saved = localStorage.getItem('ce_qcm_db');
+            if (saved) {
+              try {
+                const parsed = JSON.parse(saved);
+                if(parsed && parsed.length > 0) {
+                   setQuestions(parsed);
+                }
+              } catch (e) {
+                console.error("Erreur de lecture de la base de données locale");
+              }
+            }
+          }, []);
+
+          const processFile = (file) => {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+              const content = e.target.result;
+              const parsedQuestions = parseQCMText(content);
+              
+              if (parsedQuestions.length > 0) {
+                setQuestions(parsedQuestions);
+                localStorage.setItem('ce_qcm_db', JSON.stringify(parsedQuestions));
+                showToast(`Succès : ${parsedQuestions.length} questions importées !`);
+              } else {
+                showToast("Erreur : Impossible de lire le format du fichier.");
+              }
+            };
+            reader.readAsText(file);
+          };
+
+          const handleFileUpload = (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            processFile(file);
+          };
+
+          const restoreDefaultDatabase = () => {
+            setQuestions(defaultQuestions);
+            localStorage.removeItem('ce_qcm_db');
+            showToast(`Base de données par défaut restaurée (${defaultQuestions.length} questions).`);
+          };
+
+          const onDragOver = (e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          };
+
+          const onDragLeave = (e) => {
+            e.preventDefault();
+            setIsDragging(false);
+          };
+
+          const onDrop = (e) => {
+            e.preventDefault();
+            setIsDragging(false);
+            const files = e.dataTransfer.files;
+            if (files && files.length > 0) {
+              processFile(files[0]);
+            }
+          };
+
+          const showToast = (msg) => {
+            setToastMessage(msg);
+            setTimeout(() => setToastMessage(''), 3000);
+          };
+
+          // --- LOGIQUE DU TEST ---
+          const startTest = () => {
+            setCurrentIndex(0);
+            setScore(0);
+            setSelectedOption(null);
+            setIsValidated(false);
+            setScreen('quiz');
+          };
+
+          const handleValidation = () => {
+            if (!selectedOption) return;
+            setIsValidated(true);
+            if (selectedOption === questions[currentIndex].correctAnswer) {
+              setScore(score + 1);
+            }
+          };
+
+          const handleNext = () => {
+            if (currentIndex + 1 < questions.length) {
+              setCurrentIndex(currentIndex + 1);
+              setSelectedOption(null);
+              setIsValidated(false);
+            } else {
+              setScreen('result');
+            }
+          };
+
+          // --- RENDU DES ÉCRANS ---
+          const renderHome = () => (
+            <div className="flex flex-col items-center justify-center space-y-8 animate-fadeIn mt-10">
+              <div className="text-center space-y-4">
+                <div className="flex justify-center mb-6">
+                  <div className="p-4 bg-indigo-100 rounded-full">
+                    <ShieldAlert className="w-16 h-16 text-indigo-700" />
+                  </div>
+                </div>
+                <h1 className="text-3xl font-extrabold text-gray-900 tracking-tight">Plateforme d'Habilitation</h1>
+                <h2 className="text-xl text-indigo-600 font-semibold">Spécialité Contrôle Électrique (CE)</h2>
+                <p className="max-w-xl text-gray-500 mx-auto">
+                  Évaluation des compétences techniques sur le commissioning, les tests diélectriques, les protections et les diagnostics des équipements HT/THT.
+                </p>
+              </div>
+
+              <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 w-full max-w-md space-y-6">
+                <div className="flex items-center justify-between text-sm font-medium text-gray-600 border-b pb-4">
+                  <span className="flex items-center"><BookOpen className="w-4 h-4 mr-2"/> Base de données :</span>
+                  <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full">{questions.length} questions prêtes</span>
+                </div>
+
+                <button 
+                  onClick={startTest}
+                  disabled={questions.length === 0}
+                  className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all shadow-md flex items-center justify-center disabled:opacity-50"
+                >
+                  <Play className="w-5 h-5 mr-2" /> Démarrer l'évaluation
+                </button>
+
+                <div className="pt-4 border-t border-gray-100">
+                  <div className="flex items-center justify-between mb-3">
+                     <p className="text-xs text-gray-400 uppercase tracking-wider font-semibold">Espace Administrateur</p>
+                     <button onClick={restoreDefaultDatabase} title="Restaurer la base par défaut" className="text-gray-400 hover:text-indigo-600 transition-colors">
+                       <Database className="w-4 h-4" />
+                     </button>
+                  </div>
+                  
+                  <div 
+                    onDragOver={onDragOver}
+                    onDragLeave={onDragLeave}
+                    onDrop={onDrop}
+                    onClick={() => fileInputRef.current.click()}
+                    className={`w-full py-6 px-4 border-2 border-dashed rounded-xl transition-all flex flex-col items-center justify-center cursor-pointer ${isDragging ? 'border-indigo-500 bg-indigo-50' : 'border-gray-300 bg-gray-50 hover:bg-gray-100'}`}
+                  >
+                    <Upload className={`w-8 h-8 mb-2 transition-colors ${isDragging ? 'text-indigo-500' : 'text-gray-400'}`} />
+                    <span className="font-medium text-gray-700 text-center text-sm">
+                      {isDragging ? 'Relâchez le fichier ici' : 'Cliquez ou glissez-déposez un nouveau QCM (.txt)'}
+                    </span>
+                    <span className="text-xs text-gray-500 mt-1">Format standardisé uniquement</span>
+                  </div>
+                  <input 
+                    type="file" 
+                    accept=".txt" 
+                    ref={fileInputRef} 
+                    onChange={handleFileUpload} 
+                    className="hidden" 
+                  />
+                </div>
+              </div>
+            </div>
+          );
+
+          const renderQuiz = () => {
+            const q = questions[currentIndex];
+            const progress = ((currentIndex + 1) / questions.length) * 100;
+
+            return (
+              <div className="w-full max-w-3xl mx-auto flex flex-col h-full mt-10 pb-10">
+                {/* Progress Bar */}
+                <div className="mb-6">
+                  <div className="flex justify-between text-sm font-semibold text-gray-500 mb-2">
+                    <span>Question {currentIndex + 1} sur {questions.length}</span>
+                    <span>{Math.round(progress)}%</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2.5">
+                    <div className="bg-indigo-600 h-2.5 rounded-full transition-all duration-500" style={{ width: `${progress}%` }}></div>
+                  </div>
+                </div>
+
+                {/* Question Card */}
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 md:p-8 flex-grow">
+                  <h3 className="text-xl md:text-2xl font-bold text-gray-800 mb-8 leading-snug">
+                    <span className="text-indigo-600 mr-2">Q{q.id}.</span>{q.question}
+                  </h3>
+
+                  <div className="space-y-3">
+                    {q.options.map((opt) => {
+                      let btnClass = "w-full text-left p-4 rounded-xl border-2 transition-all flex items-start ";
+                      
+                      if (!isValidated) {
+                        btnClass += selectedOption === opt.id 
+                          ? "border-indigo-600 bg-indigo-50" 
+                          : "border-gray-200 hover:border-indigo-300 hover:bg-gray-50";
+                      } else {
+                        if (opt.id === q.correctAnswer) {
+                          btnClass += "border-green-500 bg-green-50";
+                        } else if (selectedOption === opt.id && selectedOption !== q.correctAnswer) {
+                          btnClass += "border-red-500 bg-red-50";
+                        } else {
+                          btnClass += "border-gray-200 opacity-50";
+                        }
+                      }
+
+                      return (
+                        <button
+                          key={opt.id}
+                          disabled={isValidated}
+                          onClick={() => setSelectedOption(opt.id)}
+                          className={btnClass}
+                        >
+                          <span className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center mr-4 font-bold text-sm ${
+                            !isValidated && selectedOption === opt.id ? 'bg-indigo-600 text-white' : 
+                            isValidated && opt.id === q.correctAnswer ? 'bg-green-500 text-white' :
+                            isValidated && selectedOption === opt.id ? 'bg-red-500 text-white' : 'bg-gray-100 text-gray-600'
+                          }`}>
+                            {opt.id}
+                          </span>
+                          <span className={`mt-1 font-medium ${isValidated && opt.id === q.correctAnswer ? 'text-green-800' : 'text-gray-700'}`}>
+                            {opt.text}
+                          </span>
+                          
+                          {isValidated && opt.id === q.correctAnswer && <CheckCircle className="w-6 h-6 text-green-500 ml-auto flex-shrink-0 mt-1" />}
+                          {isValidated && selectedOption === opt.id && selectedOption !== q.correctAnswer && <XCircle className="w-6 h-6 text-red-500 ml-auto flex-shrink-0 mt-1" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Justification Box */}
+                  {isValidated && (
+                    <div className="mt-8 p-5 bg-blue-50 border border-blue-100 rounded-xl flex items-start animate-fadeIn">
+                      <AlertTriangle className="w-6 h-6 text-blue-600 mr-3 flex-shrink-0 mt-0.5" />
+                      <div>
+                        <h4 className="font-bold text-blue-800 mb-1">Justification Technique</h4>
+                        <p className="text-blue-900 text-sm leading-relaxed">{q.justification}</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Action Button */}
+                <div className="mt-6 flex justify-end">
+                  {!isValidated ? (
+                    <button
+                      onClick={handleValidation}
+                      disabled={!selectedOption}
+                      className="py-3 px-8 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md disabled:opacity-50 transition-all"
+                    >
+                      Valider la réponse
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleNext}
+                      className="py-3 px-8 bg-gray-900 hover:bg-black text-white font-bold rounded-xl shadow-md transition-all flex items-center"
+                    >
+                      {currentIndex + 1 < questions.length ? 'Question suivante' : 'Voir les résultats'} <Play className="w-4 h-4 ml-2" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          };
+
+          const renderResult = () => {
+            const percentage = Math.round((score / questions.length) * 100);
+            const passed = percentage >= 75; // Seuil de réussite à 75%
+
+            return (
+              <div className="flex flex-col items-center justify-center space-y-8 animate-fadeIn text-center max-w-lg mx-auto mt-10">
+                <div className={`p-6 rounded-full ${passed ? 'bg-green-100' : 'bg-red-100'}`}>
+                  {passed ? <Award className="w-20 h-20 text-green-600" /> : <XCircle className="w-20 h-20 text-red-600" />}
+                </div>
+                
+                <div>
+                  <h2 className="text-4xl font-extrabold text-gray-900 mb-2">
+                    {passed ? 'Habilitation Accordée' : 'Habilitation Refusée'}
+                  </h2>
+                  <p className="text-gray-500 text-lg">
+                    {passed 
+                      ? 'Félicitations, vous avez démontré une excellente maîtrise des techniques d\'essais et d\'analyses (CE).' 
+                      : 'Vos résultats sont insuffisants pour valider cette habilitation technique.'}
+                  </p>
+                </div>
+
+                <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 w-full">
+                  <div className="text-6xl font-black mb-2" style={{ color: passed ? '#16a34a' : '#dc2626' }}>
+                    {percentage}%
+                  </div>
+                  <p className="text-gray-600 font-medium">Score final : {score} sur {questions.length}</p>
+                  
+                  <div className="mt-6 pt-6 border-t border-gray-100 flex flex-col space-y-3">
+                    <button 
+                      onClick={startTest}
+                      className="w-full py-3 px-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all flex items-center justify-center"
+                    >
+                      <RefreshCw className="w-5 h-5 mr-2" /> Recommencer l'évaluation
+                    </button>
+                    <button 
+                      onClick={() => setScreen('home')}
+                      className="w-full py-3 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition-all"
+                    >
+                      Retour à l'accueil
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          };
+
+          return (
+            <div className="p-4 md:p-8 flex items-center justify-center w-full">
+              {/* Toast Notification System */}
+              {toastMessage && (
+                <div className="fixed top-4 right-4 bg-gray-900 text-white px-6 py-3 rounded-xl shadow-2xl z-50 animate-bounce">
+                  {toastMessage}
+                </div>
+              )}
+
+              <div className="w-full h-full max-w-5xl">
+                {screen === 'home' && renderHome()}
+                {screen === 'quiz' && renderQuiz()}
+                {screen === 'result' && renderResult()}
+              </div>
+            </div>
+          );
+        }
+
+        // --- DÉMARRAGE DE L'APPLICATION ---
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
